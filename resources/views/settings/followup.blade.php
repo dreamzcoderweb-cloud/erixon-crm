@@ -449,23 +449,19 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        $.ajaxSetup({
-            headers: {
-                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-            }
-        });
+        @include('settings.partials.custom_field_ajax_helpers')
 
         function showSettingsAlert(type, message) {
             let html = `
                 <div class="alert alert-${type} alert-dismissible fade show mb-4" role="alert">
-                    <i class="bx bx-${type === 'success' ? 'check-circle' : 'error-circle'} me-1"></i> ${message}
+                    <i class="bx bx-${type === 'success' ? 'check-circle' : 'error-circle'} me-1"></i> ${escapeSettingsHtml(message)}
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
             `;
             $('#settingsAlertContainer').html(html);
             setTimeout(function () {
                 $('#settingsAlertContainer .alert').alert('close');
-            }, 4000);
+            }, 6000);
         }
 
         function clearModalErrors(form) {
@@ -489,6 +485,7 @@
         }
 
         $('.modal').on('hidden.bs.modal', function () {
+            clearModalBannerError(this);
             let form = $(this).find('form');
             if (form.length) {
                 form[0].reset();
@@ -505,26 +502,33 @@
 
             submitBtn.prop('disabled', true);
             spinner.removeClass('d-none');
+            clearModalBannerError('#createFieldModal');
             clearModalErrors(form);
 
             $.ajax({
-                url: "{{ route('admin.settings.followup.custom-fields.store') }}",
+                url: "{{ parse_url(route('admin.settings.followup.custom-fields.store'), PHP_URL_PATH) }}",
                 type: "POST",
                 data: form.serialize(),
                 success: function (response) {
-                    if (response.status) {
+                    if (response && response.status) {
                         $('#createFieldModal').modal('hide');
                         showSettingsAlert('success', response.message);
                         setTimeout(function () {
                             location.reload();
                         }, 800);
+                    } else {
+                        let msg = (response && response.message) ? response.message : 'An error occurred while creating custom field.';
+                        showModalBannerError('#createFieldModal', msg);
+                        showSettingsAlert('danger', msg);
                     }
                 },
                 error: function (xhr) {
                     if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
                         showModalErrors(form, xhr.responseJSON.errors);
                     } else {
-                        showSettingsAlert('danger', 'An error occurred while creating custom field.');
+                        let msg = extractSettingsAjaxError(xhr, 'An error occurred while creating custom field.');
+                        showModalBannerError('#createFieldModal', msg);
+                        showSettingsAlert('danger', msg);
                     }
                 },
                 complete: function () {
@@ -538,13 +542,14 @@
         $(document).on('click', '.btn-edit-field', function () {
             let fieldId = $(this).data('id');
             let form = $('#editCustomFieldForm');
+            clearModalBannerError('#editFieldModal');
             clearModalErrors(form);
 
             $.ajax({
-                url: APP_URL + '/admin/settings/followup/custom-fields/edit/' + fieldId,
+                url: "{{ parse_url(route('admin.settings.followup.custom-fields.edit', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', fieldId),
                 type: 'GET',
                 success: function (response) {
-                    if (response.status) {
+                    if (response && response.status) {
                         let data = response.data;
                         $('#edit_field_id').val(data.id);
                         $('#edit_field_label').val(data.field_label);
@@ -556,10 +561,12 @@
                             $('#edit_req_no').prop('checked', true);
                         }
                         $('#editFieldModal').modal('show');
+                    } else {
+                        showSettingsAlert('danger', (response && response.message) ? response.message : 'Failed to fetch field details.');
                     }
                 },
-                error: function () {
-                    showSettingsAlert('danger', 'Failed to fetch field details.');
+                error: function (xhr) {
+                    showSettingsAlert('danger', extractSettingsAjaxError(xhr, 'Failed to fetch field details.'));
                 }
             });
         });
@@ -574,26 +581,33 @@
 
             submitBtn.prop('disabled', true);
             spinner.removeClass('d-none');
+            clearModalBannerError('#editFieldModal');
             clearModalErrors(form);
 
             $.ajax({
-                url: APP_URL + '/admin/settings/followup/custom-fields/update/' + fieldId,
+                url: "{{ parse_url(route('admin.settings.followup.custom-fields.update', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', fieldId),
                 type: 'POST',
                 data: form.serialize(),
                 success: function (response) {
-                    if (response.status) {
+                    if (response && response.status) {
                         $('#editFieldModal').modal('hide');
                         showSettingsAlert('success', response.message);
                         setTimeout(function () {
                             location.reload();
                         }, 800);
+                    } else {
+                        let msg = (response && response.message) ? response.message : 'An error occurred while updating custom field.';
+                        showModalBannerError('#editFieldModal', msg);
+                        showSettingsAlert('danger', msg);
                     }
                 },
                 error: function (xhr) {
                     if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
                         showModalErrors(form, xhr.responseJSON.errors);
                     } else {
-                        showSettingsAlert('danger', 'An error occurred while updating custom field.');
+                        let msg = extractSettingsAjaxError(xhr, 'An error occurred while updating custom field.');
+                        showModalBannerError('#editFieldModal', msg);
+                        showSettingsAlert('danger', msg);
                     }
                 },
                 complete: function () {
@@ -609,6 +623,7 @@
             deleteFieldId = $(this).data('id');
             let label = $(this).data('label');
             $('#delete_field_label').text(label);
+            clearModalBannerError('#deleteFieldModal');
             $('#deleteFieldModal').modal('show');
         });
 
@@ -619,23 +634,30 @@
             let btn = $(this);
             let spinner = btn.find('.spinner-border');
 
+            clearModalBannerError('#deleteFieldModal');
             btn.prop('disabled', true);
             spinner.removeClass('d-none');
 
             $.ajax({
-                url: APP_URL + '/admin/settings/followup/custom-fields/delete/' + deleteFieldId,
+                url: "{{ parse_url(route('admin.settings.followup.custom-fields.destroy', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', deleteFieldId),
                 type: 'DELETE',
                 success: function (response) {
-                    if (response.status) {
+                    if (response && response.status) {
                         $('#deleteFieldModal').modal('hide');
                         showSettingsAlert('success', response.message);
                         setTimeout(function () {
                             location.reload();
                         }, 800);
+                    } else {
+                        let msg = (response && response.message) ? response.message : 'Failed to delete custom field.';
+                        showModalBannerError('#deleteFieldModal', msg);
+                        showSettingsAlert('danger', msg);
                     }
                 },
-                error: function () {
-                    showSettingsAlert('danger', 'Failed to delete custom field.');
+                error: function (xhr) {
+                    let msg = extractSettingsAjaxError(xhr, 'Failed to delete custom field.');
+                    showModalBannerError('#deleteFieldModal', msg);
+                    showSettingsAlert('danger', msg);
                 },
                 complete: function () {
                     btn.prop('disabled', false);
@@ -716,19 +738,21 @@
             spinner.removeClass('d-none');
 
             $.ajax({
-                url: "{{ route('admin.settings.followup.list-columns.save') }}",
+                url: "{{ parse_url(route('admin.settings.followup.list-columns.save'), PHP_URL_PATH) }}",
                 type: "POST",
                 data: {
                     _token: $('meta[name="csrf-token"]').attr('content'),
                     columns: columns
                 },
                 success: function (response) {
-                    if (response.status) {
+                    if (response && response.status) {
                         showSettingsAlert('success', response.message);
+                    } else {
+                        showSettingsAlert('danger', (response && response.message) ? response.message : 'Failed to save Followup List customization.');
                     }
                 },
-                error: function () {
-                    showSettingsAlert('danger', 'Failed to save Followup List customization.');
+                error: function (xhr) {
+                    showSettingsAlert('danger', extractSettingsAjaxError(xhr, 'Failed to save Followup List customization.'));
                 },
                 complete: function () {
                     btn.prop('disabled', false);

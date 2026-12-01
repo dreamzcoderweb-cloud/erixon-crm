@@ -437,6 +437,7 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    @include('settings.partials.custom_field_ajax_helpers')
 
     // Toggle options container on field type select
     function toggleOptions(typeSelect, optionsContainer) {
@@ -459,7 +460,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function showAlert(type, message) {
         let alertHtml = `
             <div class="alert alert-${type} alert-dismissible fade show mb-4" role="alert">
-                <i class="bx ${type === 'success' ? 'bx-check-circle' : 'bx-error-circle'} me-1"></i> ${message}
+                <i class="bx ${type === 'success' ? 'bx-check-circle' : 'bx-error-circle'} me-1"></i> ${escapeSettingsHtml(message)}
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
         `;
@@ -478,6 +479,15 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    $('.modal').on('hidden.bs.modal', function() {
+        clearModalBannerError(this);
+        let form = $(this).find('form');
+        if (form.length) {
+            form.find('.is-invalid').removeClass('is-invalid');
+            form.find('.invalid-feedback').text('');
+        }
+    });
+
     // Submit Create Custom Field Form
     $('#createFieldForm').on('submit', function(e) {
         e.preventDefault();
@@ -485,28 +495,37 @@ document.addEventListener('DOMContentLoaded', function() {
         let submitBtn = $('#createFieldSubmitBtn');
         let spinner = submitBtn.find('.spinner-border');
 
+        clearModalBannerError('#createFieldModal');
+        form.find('.is-invalid').removeClass('is-invalid');
+        form.find('.invalid-feedback').text('');
         submitBtn.prop('disabled', true);
         spinner.removeClass('d-none');
 
         $.ajax({
-            url: "{{ route('admin.settings.demo_process.custom-fields.store') }}",
+            url: "{{ parse_url(route('admin.settings.demo_process.custom-fields.store'), PHP_URL_PATH) }}",
             type: 'POST',
             data: form.serialize(),
             success: function(response) {
-                if (response.status) {
+                if (response && response.status) {
                     $('#createFieldModal').modal('hide');
                     form[0].reset();
                     showAlert('success', response.message);
                     setTimeout(function() {
                         location.reload();
                     }, 600);
+                } else {
+                    let msg = (response && response.message) ? response.message : 'An error occurred while saving custom field.';
+                    showModalBannerError('#createFieldModal', msg);
+                    showAlert('danger', msg);
                 }
             },
             error: function(xhr) {
                 if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
                     showValidationErrors(form, xhr.responseJSON.errors);
                 } else {
-                    showAlert('danger', 'An error occurred while saving custom field.');
+                    let msg = extractSettingsAjaxError(xhr, 'An error occurred while saving custom field.');
+                    showModalBannerError('#createFieldModal', msg);
+                    showAlert('danger', msg);
                 }
             },
             complete: function() {
@@ -520,10 +539,10 @@ document.addEventListener('DOMContentLoaded', function() {
     $(document).on('click', '.edit-field-btn', function() {
         let id = $(this).data('id');
         $.ajax({
-            url: "{{ url('admin/settings/demo-process/custom-fields/edit') }}/" + id,
+            url: "{{ parse_url(route('admin.settings.demo_process.custom-fields.edit', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', id),
             type: 'GET',
             success: function(response) {
-                if (response.status) {
+                if (response && response.status) {
                     let field = response.data;
                     $('#edit_field_id').val(field.id);
                     $('#edit_field_label').val(field.field_label);
@@ -532,11 +551,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     $('#edit_is_required').val(field.is_required);
 
                     toggleOptions($('#edit_field_type'), $('#edit_options_container'));
+                    clearModalBannerError('#editFieldModal');
                     $('#editFieldModal').modal('show');
+                } else {
+                    showAlert('danger', (response && response.message) ? response.message : 'Failed to fetch field details.');
                 }
             },
-            error: function() {
-                showAlert('danger', 'Failed to fetch field details.');
+            error: function(xhr) {
+                showAlert('danger', extractSettingsAjaxError(xhr, 'Failed to fetch field details.'));
             }
         });
     });
@@ -549,27 +571,36 @@ document.addEventListener('DOMContentLoaded', function() {
         let submitBtn = $('#editFieldSubmitBtn');
         let spinner = submitBtn.find('.spinner-border');
 
+        clearModalBannerError('#editFieldModal');
+        form.find('.is-invalid').removeClass('is-invalid');
+        form.find('.invalid-feedback').text('');
         submitBtn.prop('disabled', true);
         spinner.removeClass('d-none');
 
         $.ajax({
-            url: "{{ url('admin/settings/demo-process/custom-fields/update') }}/" + id,
+            url: "{{ parse_url(route('admin.settings.demo_process.custom-fields.update', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', id),
             type: 'POST',
             data: form.serialize(),
             success: function(response) {
-                if (response.status) {
+                if (response && response.status) {
                     $('#editFieldModal').modal('hide');
                     showAlert('success', response.message);
                     setTimeout(function() {
                         location.reload();
                     }, 600);
+                } else {
+                    let msg = (response && response.message) ? response.message : 'An error occurred while updating custom field.';
+                    showModalBannerError('#editFieldModal', msg);
+                    showAlert('danger', msg);
                 }
             },
             error: function(xhr) {
                 if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
                     showValidationErrors(form, xhr.responseJSON.errors);
                 } else {
-                    showAlert('danger', 'An error occurred while updating custom field.');
+                    let msg = extractSettingsAjaxError(xhr, 'An error occurred while updating custom field.');
+                    showModalBannerError('#editFieldModal', msg);
+                    showAlert('danger', msg);
                 }
             },
             complete: function() {
@@ -583,6 +614,7 @@ document.addEventListener('DOMContentLoaded', function() {
     $(document).on('click', '.delete-field-btn', function() {
         let id = $(this).data('id');
         $('#delete_field_id').val(id);
+        clearModalBannerError('#deleteFieldModal');
         $('#deleteFieldModal').modal('show');
     });
 
@@ -590,25 +622,32 @@ document.addEventListener('DOMContentLoaded', function() {
     $('#confirmDeleteFieldBtn').on('click', function() {
         let id = $('#delete_field_id').val();
         let btn = $(this);
+        clearModalBannerError('#deleteFieldModal');
         btn.prop('disabled', true);
 
         $.ajax({
-            url: "{{ url('admin/settings/demo-process/custom-fields/delete') }}/" + id,
+            url: "{{ parse_url(route('admin.settings.demo_process.custom-fields.destroy', ['id' => '__ID__']), PHP_URL_PATH) }}".replace('__ID__', id),
             type: 'DELETE',
             data: {
                 _token: "{{ csrf_token() }}"
             },
             success: function(response) {
-                if (response.status) {
+                if (response && response.status) {
                     $('#deleteFieldModal').modal('hide');
                     showAlert('success', response.message);
                     setTimeout(function() {
                         location.reload();
                     }, 600);
+                } else {
+                    let msg = (response && response.message) ? response.message : 'Failed to delete custom field.';
+                    showModalBannerError('#deleteFieldModal', msg);
+                    showAlert('danger', msg);
                 }
             },
-            error: function() {
-                showAlert('danger', 'Failed to delete custom field.');
+            error: function(xhr) {
+                let msg = extractSettingsAjaxError(xhr, 'Failed to delete custom field.');
+                showModalBannerError('#deleteFieldModal', msg);
+                showAlert('danger', msg);
             },
             complete: function() {
                 btn.prop('disabled', false);
@@ -687,19 +726,21 @@ document.addEventListener('DOMContentLoaded', function() {
         spinner.removeClass('d-none');
 
         $.ajax({
-            url: "{{ route('admin.settings.demo_process.list-columns.save') }}",
+            url: "{{ parse_url(route('admin.settings.demo_process.list-columns.save'), PHP_URL_PATH) }}",
             type: "POST",
             data: {
                 _token: "{{ csrf_token() }}",
                 columns: columns
             },
             success: function (response) {
-                if (response.status) {
+                if (response && response.status) {
                     showAlert('success', response.message);
+                } else {
+                    showAlert('danger', (response && response.message) ? response.message : 'Failed to save Demo Process List customization.');
                 }
             },
-            error: function () {
-                showAlert('danger', 'Failed to save Demo Process List customization.');
+            error: function (xhr) {
+                showAlert('danger', extractSettingsAjaxError(xhr, 'Failed to save Demo Process List customization.'));
             },
             complete: function () {
                 btn.prop('disabled', false);

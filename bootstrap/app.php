@@ -24,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
         $middleware->redirectTo(
             guests: '/',
             users: '/admin/dashboard'
@@ -36,9 +37,10 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->renderable(function (\Spatie\Permission\Exceptions\UnauthorizedException $e, \Illuminate\Http\Request $request) {
-            if ($request->expectsJson()) {
+            if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
-                    'message' => 'Forbidden',
+                    'status' => false,
+                    'message' => 'Permission denied: you do not have permission to perform this action.',
                 ], 403);
             }
 
