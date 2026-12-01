@@ -29,17 +29,8 @@ class ProposalController extends Controller
         $data['customers'] = Customer::forUser($user)->where('status', 1)->orderBy('name')->get();
         $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
 
-        // Fetch Sales Managers with role 'Sales Manager'
-        $salesManagers = User::role('Sales Manager')->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        if ($salesManagers->isEmpty()) {
-            $salesManagers = User::whereHas('roles', function ($q) {
-                $q->where('name', 'like', '%Sales%');
-            })->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        }
-        if ($salesManagers->isEmpty()) {
-            $salesManagers = User::orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        }
-        $data['salesManagers'] = $salesManagers;
+        // Fetch Sales Managers safely (handles missing 'Sales Manager' role gracefully)
+        $data['salesManagers'] = User::getSalesManagersForDropdown();
 
         return view('proposals.view', $data);
     }

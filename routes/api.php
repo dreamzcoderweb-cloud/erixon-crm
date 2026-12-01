@@ -85,6 +85,8 @@ Route::prefix('v1')->group(function () {
 
         // Mobile App Proposal Management
         Route::get('proposals/form-data', [ProposalApiController::class, 'getFormData']);
+        Route::get('proposals/requirement-prices', [ProposalApiController::class, 'getRequirementPrices']);
+        Route::get('lead-requirements/{id}/prices', [ProposalApiController::class, 'getRequirementPrices']);
         Route::get('proposals/search', [ProposalApiController::class, 'search']);
         Route::get('proposals', [ProposalApiController::class, 'index']);
         Route::post('proposals', [ProposalApiController::class, 'store']);

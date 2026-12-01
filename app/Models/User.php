@@ -408,4 +408,27 @@ class User extends Authenticatable
             'message'   => 'Logout allowed.',
         ];
     }
+
+    /**
+     * Get Sales Managers safely for dropdowns without throwing RoleDoesNotExist
+     * when the 'Sales Manager' role has not yet been seeded or is named differently.
+     */
+    public static function getSalesManagersForDropdown()
+    {
+        $salesManagers = self::whereHas('roles', function ($q) {
+            $q->where('name', 'Sales Manager');
+        })->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
+
+        if ($salesManagers->isEmpty()) {
+            $salesManagers = self::whereHas('roles', function ($q) {
+                $q->where('name', 'like', '%Sales%');
+            })->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
+        }
+
+        if ($salesManagers->isEmpty()) {
+            $salesManagers = self::orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
+        }
+
+        return $salesManagers;
+    }
 }

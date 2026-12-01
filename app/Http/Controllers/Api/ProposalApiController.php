@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\LeadRequirement;
+use App\Models\LeadRequirementPrice;
 use App\Models\Proposal;
 use App\Models\ProposalItem;
 use App\Models\User;
@@ -26,15 +27,7 @@ class ProposalApiController extends Controller
      */
     private function getSalesManagerDropdownOptions()
     {
-        $salesManagers = User::role('Sales Manager')->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        if ($salesManagers->isEmpty()) {
-            $salesManagers = User::whereHas('roles', function ($q) {
-                $q->where('name', 'like', '%Sales%');
-            })->orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        }
-        if ($salesManagers->isEmpty()) {
-            $salesManagers = User::orderBy('name')->get(['id', 'name', 'mobile_number', 'email']);
-        }
+        $salesManagers = User::getSalesManagersForDropdown();
 
         return $salesManagers->map(function ($sm) {
             $mobileSuffix = !empty($sm->mobile_number) ? " ({$sm->mobile_number})" : "";
@@ -47,6 +40,37 @@ class ProposalApiController extends Controller
                 'label'         => $sm->name . $mobileSuffix,
             ];
         })->values();
+    }
+
+    /**
+     * Format price slabs ordered by customer_type priority ('user'/'reseller' -> 'all' -> others) then quantity.
+     */
+    private function formatSortedSlabs($prices, ?string $preferredType = null): array
+    {
+        $pref = $preferredType ? strtolower(trim($preferredType)) : null;
+
+        return $prices->sort(function ($a, $b) use ($pref) {
+            if ($pref) {
+                $pa = $a->customer_type === $pref ? 1 : ($a->customer_type === 'all' ? 2 : 3);
+                $pb = $b->customer_type === $pref ? 1 : ($b->customer_type === 'all' ? 2 : 3);
+                if ($pa !== $pb) {
+                    return $pa <=> $pb;
+                }
+            }
+            return ((float) $a->quantity) <=> ((float) $b->quantity);
+        })->map(function ($slab) {
+            return [
+                'id'               => (int) $slab->id,
+                'customer_type'    => $slab->customer_type,
+                'package_name'     => $slab->package_name,
+                'quantity'         => (float) $slab->quantity,
+                'unit_price_paisa' => (float) $slab->unit_price_paisa,
+                'subtotal'         => (float) $slab->subtotal,
+                'tax_percentage'   => (float) $slab->tax_percentage,
+                'tax_amount'       => (float) $slab->tax_amount,
+                'total_amount'     => (float) $slab->total_amount,
+            ];
+        })->values()->all();
     }
 
     /**
@@ -63,15 +87,42 @@ class ProposalApiController extends Controller
             return $this->permissionDeniedResponse('Proposal module');
         }
 
-        $leadRequirements = LeadRequirement::where('status', 1)
+        $preferredType = $request->query('customer_type');
+
+        // Active user-scoped customers for searchable customer dropdown & auto-fill (matches Admin Panel)
+        $customers = Customer::forUser($currentUser)
+            ->where('status', 1)
+            ->orderBy('name', 'asc')
+            ->get(['customer_id', 'name', 'mobile', 'email', 'customer_type'])
+            ->map(function ($c) {
+                $cType = strtolower($c->customer_type ?? 'user');
+                $mobileSuffix = !empty($c->mobile) ? " ({$c->mobile})" : "";
+                return [
+                    'id'            => (int) $c->customer_id,
+                    'value'         => (int) $c->customer_id,
+                    'customer_id'   => (int) $c->customer_id,
+                    'name'          => $c->name,
+                    'mobile'        => $c->mobile,
+                    'email'         => $c->email,
+                    'customer_type' => $cType,
+                    'label'         => "{$c->name}{$mobileSuffix} [" . ucfirst($cType) . "]",
+                ];
+            })->values();
+
+        // Active lead requirements with pre-configured pricing slabs (matches Admin Panel)
+        $leadRequirements = LeadRequirement::with(['prices' => function ($q) {
+                $q->where('status', 1)->orderBy('quantity', 'asc');
+            }])
+            ->where('status', 1)
             ->orderBy('name', 'asc')
             ->get(['lead_requirements_id', 'name'])
-            ->map(function ($req) {
+            ->map(function ($req) use ($preferredType) {
                 return [
-                    'id'    => $req->lead_requirements_id,
-                    'value' => $req->lead_requirements_id,
-                    'name'  => $req->name,
-                    'label' => $req->name,
+                    'id'     => (int) $req->lead_requirements_id,
+                    'value'  => (int) $req->lead_requirements_id,
+                    'name'   => $req->name,
+                    'label'  => $req->name,
+                    'prices' => $this->formatSortedSlabs($req->prices, $preferredType),
                 ];
             })->values();
 
@@ -85,6 +136,7 @@ class ProposalApiController extends Controller
                     ['value' => 'user', 'label' => 'User'],
                     ['value' => 'reseller', 'label' => 'Reseller'],
                 ],
+                'customer_options'         => $customers,
                 'lead_requirement_options' => $leadRequirements,
                 'sales_manager_options'    => $salesManagers,
                 'statuses' => [
@@ -101,6 +153,72 @@ class ProposalApiController extends Controller
                     'created_by_name'  => $currentUser->name,
                 ],
             ],
+        ]);
+    }
+
+    /**
+     * Retrieve pre-configured pricing slabs for single or multiple lead requirements.
+     * Accessible via GET api/v1/lead-requirements/{id}/prices or GET api/v1/proposals/requirement-prices
+     */
+    public function getRequirementPrices(Request $request, $id = null)
+    {
+        $currentUser = $request->user() ?? Auth::user() ?? auth('sanctum')->user();
+        if (!$currentUser) {
+            return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
+        }
+        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+            return $this->permissionDeniedResponse('Proposal module');
+        }
+
+        $customerType = $request->query('customer_type');
+
+        // Single requirement route: /api/v1/lead-requirements/{id}/prices
+        if ($id !== null) {
+            $query = LeadRequirementPrice::where('lead_requirement_id', $id)->where('status', 1);
+            if ($request->boolean('strict') && !empty($customerType)) {
+                $query->forCustomerType($customerType);
+            }
+            $slabs = $this->formatSortedSlabs($query->orderBy('quantity', 'asc')->get(), $customerType);
+
+            return response()->json([
+                'status'  => true,
+                'message' => 'Requirement pricing slabs retrieved successfully.',
+                'data'    => $slabs,
+            ]);
+        }
+
+        // Multiple requirements query: /api/v1/proposals/requirement-prices?lead_requirement_id=5,6
+        $reqIds = $this->parseRequirementIdsInput(
+            $request->input('lead_requirement_id'),
+            $request->input('lead_requirement_ids')
+        );
+
+        if (empty($reqIds)) {
+            return response()->json([
+                'status'  => true,
+                'message' => 'No requirements selected.',
+                'data'    => [],
+            ]);
+        }
+
+        $requirements = LeadRequirement::with(['prices' => function ($q) {
+                $q->where('status', 1)->orderBy('quantity', 'asc');
+            }])
+            ->whereIn('lead_requirements_id', $reqIds)
+            ->get();
+
+        $grouped = $requirements->map(function ($req) use ($customerType) {
+            return [
+                'lead_requirement_id'   => (int) $req->lead_requirements_id,
+                'lead_requirement_name' => $req->name,
+                'slabs'                 => $this->formatSortedSlabs($req->prices, $customerType),
+            ];
+        })->values();
+
+        return response()->json([
+            'status'  => true,
+            'message' => 'Requirement pricing slabs retrieved successfully.',
+            'data'    => $grouped,
         ]);
     }
 
@@ -196,9 +314,18 @@ class ProposalApiController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        // Filter by Lead Requirement
+        // Filter by Lead Requirement (matches primary ID or comma-separated requirement names)
         if ($request->filled('lead_requirement_id')) {
-            $query->where('lead_requirement_id', $request->input('lead_requirement_id'));
+            $reqIds = $this->parseRequirementIdsInput($request->input('lead_requirement_id'));
+            if (!empty($reqIds)) {
+                $reqNames = LeadRequirement::whereIn('lead_requirements_id', $reqIds)->pluck('name')->toArray();
+                $query->where(function ($rq) use ($reqIds, $reqNames) {
+                    $rq->whereIn('lead_requirement_id', $reqIds);
+                    foreach ($reqNames as $name) {
+                        $rq->orWhere('lead_requirement_name', 'like', "%{$name}%");
+                    }
+                });
+            }
         }
 
         // Filter by Sales Manager (users.id)
@@ -259,6 +386,242 @@ class ProposalApiController extends Controller
     }
 
     /**
+     * Parse requirement IDs from array, JSON string, comma-separated string, or single ID.
+     */
+    private function parseRequirementIdsInput($rawReqIds, $fallbackIds = null): array
+    {
+        $input = !empty($rawReqIds) ? $rawReqIds : $fallbackIds;
+        if (empty($input)) {
+            return [];
+        }
+
+        if (is_string($input)) {
+            $trimmed = trim($input);
+            $decoded = json_decode($trimmed, true);
+            $list = is_array($decoded) ? $decoded : explode(',', $trimmed);
+        } elseif (is_array($input)) {
+            $list = $input;
+        } else {
+            $list = [$input];
+        }
+
+        return array_values(array_unique(array_filter(array_map(function ($v) {
+            return is_numeric(trim((string) $v)) ? (int) trim((string) $v) : null;
+        }, $list))));
+    }
+
+    /**
+     * Resolve primary requirement ID and comma-separated requirement names (matches Admin Panel).
+     */
+    private function resolveRequirementsMetadata(Request $request): array
+    {
+        $cleanReqIds = $this->parseRequirementIdsInput(
+            $request->input('lead_requirement_id'),
+            $request->input('lead_requirement_ids')
+        );
+
+        if (empty($cleanReqIds)) {
+            return ['primary_id' => null, 'names' => null, 'ids' => []];
+        }
+
+        $requirements = LeadRequirement::whereIn('lead_requirements_id', $cleanReqIds)
+            ->pluck('name', 'lead_requirements_id');
+
+        $orderedNames = [];
+        $validIds = [];
+        foreach ($cleanReqIds as $id) {
+            if (isset($requirements[$id])) {
+                $validIds[] = (int) $id;
+                $orderedNames[] = $requirements[$id];
+            }
+        }
+
+        return [
+            'primary_id' => $validIds[0] ?? null,
+            'names'      => !empty($orderedNames) ? implode(', ', $orderedNames) : null,
+            'ids'        => $validIds,
+        ];
+    }
+
+    /**
+     * Attach parsed `lead_requirement_ids` array and auto-link missing sales manager data.
+     */
+    private function hydrateProposalResponse(Proposal $proposal, bool $autoLinkSalesManager = false): Proposal
+    {
+        if ($autoLinkSalesManager && empty($proposal->sales_manager_id) && !empty($proposal->sales_manager_name)) {
+            $sm = User::where('name', $proposal->sales_manager_name)->first();
+            if ($sm) {
+                $proposal->sales_manager_id = $sm->id;
+                if (empty($proposal->sales_manager_mobile)) {
+                    $proposal->sales_manager_mobile = $sm->mobile_number;
+                }
+                $proposal->save();
+            }
+        }
+
+        $reqIds = [];
+        if (!empty($proposal->lead_requirement_name)) {
+            $reqNames = array_map('trim', explode(',', $proposal->lead_requirement_name));
+            $reqIds = LeadRequirement::whereIn('name', $reqNames)->pluck('lead_requirements_id')->map(fn($id) => (int) $id)->toArray();
+        }
+        if (empty($reqIds) && !empty($proposal->lead_requirement_id)) {
+            $reqIds = [(int) $proposal->lead_requirement_id];
+        }
+        $proposal->lead_requirement_ids = $reqIds;
+
+        return $proposal;
+    }
+
+    /**
+     * Validate store/update proposal input and normalize items array.
+     */
+    private function validateProposalInput(Request $request)
+    {
+        $itemsInput = $request->input('items', []);
+        if (is_string($itemsInput)) {
+            $decoded = json_decode($itemsInput, true);
+            $itemsInput = is_array($decoded) ? $decoded : [];
+        }
+        $request->merge(['items' => $itemsInput]);
+
+        return Validator::make($request->all(), [
+            'customer_name'           => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
+            'customer_type'           => ['nullable', 'string', 'max:50'],
+            'customer_mobile'         => ['required_without:customer_id', 'nullable', 'string', 'max:20'],
+            'customer_email'          => ['nullable', 'email', 'max:255'],
+            'email'                   => ['nullable', 'email', 'max:255'],
+            'customer_id'             => ['nullable', 'exists:customers,customer_id'],
+            'lead_requirement_id'     => ['nullable'],
+            'lead_requirement_ids'    => ['nullable'],
+            'sales_manager_id'        => ['nullable', 'exists:users,id'],
+            'sales_manager_name'      => ['nullable', 'string', 'max:255'],
+            'sales_manager_mobile'    => ['nullable', 'string', 'max:20'],
+            'notes'                   => ['nullable', 'string'],
+            'status'                  => ['nullable', 'string', 'max:30'],
+            'items'                   => ['required', 'array', 'min:1'],
+            'items.*.package'         => ['nullable', 'numeric', 'min:0'],
+            'items.*.product_package' => ['nullable'],
+            'items.*.price'           => ['required', 'numeric', 'min:0'],
+            'items.*.subtotal'        => ['nullable', 'numeric', 'min:0'],
+            'items.*.tax_percentage'  => ['nullable', 'numeric', 'min:0'],
+            'items.*.tax_amount'      => ['nullable', 'numeric', 'min:0'],
+            'items.*.amount'          => ['nullable', 'numeric', 'min:0'],
+        ]);
+    }
+
+    /**
+     * Resolve customer details (auto-fills from Customer model when customer_id is given)
+     * and sales manager details (resolves by ID or Name).
+     */
+    private function resolvePartyDetails(array $validated, ?Proposal $existing = null): array
+    {
+        $customerId = !empty($validated['customer_id']) ? (int) $validated['customer_id'] : null;
+        $customerRecord = $customerId ? Customer::find($customerId) : null;
+
+        $customerName = !empty($validated['customer_name'])
+            ? trim((string) $validated['customer_name'])
+            : ($customerRecord?->name ?? $existing?->customer_name ?? '');
+        $customerMobile = !empty($validated['customer_mobile'])
+            ? trim((string) $validated['customer_mobile'])
+            : ($customerRecord?->mobile ?? $existing?->customer_mobile ?? '');
+        $customerEmail = $validated['customer_email']
+            ?? $validated['email']
+            ?? ($customerRecord?->email ?? $existing?->customer_email);
+        $customerType = !empty($validated['customer_type'])
+            ? strtolower(trim((string) $validated['customer_type']))
+            : strtolower(trim((string) ($customerRecord?->customer_type ?? $existing?->customer_type ?? 'user')));
+
+        $salesManagerId = !empty($validated['sales_manager_id']) ? (int) $validated['sales_manager_id'] : null;
+        $salesManagerName = $validated['sales_manager_name'] ?? null;
+        $salesManagerMobile = $validated['sales_manager_mobile'] ?? null;
+
+        if (!empty($salesManagerId)) {
+            $sm = User::find($salesManagerId);
+            if ($sm) {
+                $salesManagerName = $sm->name;
+                $salesManagerMobile = $salesManagerMobile ?: $sm->mobile_number;
+            }
+        } elseif (!empty($salesManagerName)) {
+            $sm = User::where('name', $salesManagerName)->first();
+            if ($sm) {
+                $salesManagerId = $sm->id;
+                $salesManagerMobile = $salesManagerMobile ?: $sm->mobile_number;
+            }
+        }
+
+        return [
+            'customer_id'          => $customerId,
+            'customer_name'        => $customerName,
+            'customer_type'        => $customerType ?: 'user',
+            'customer_mobile'      => $customerMobile,
+            'customer_email'       => $customerEmail,
+            'sales_manager_id'     => $salesManagerId,
+            'sales_manager_name'   => $salesManagerName,
+            'sales_manager_mobile' => $salesManagerMobile,
+        ];
+    }
+
+    /**
+     * Normalize line items and compute aggregate proposal totals in a single pass.
+     */
+    private function prepareItemsAndTotals(array $rawItems): array
+    {
+        $subtotal = 0;
+        $totalTax = 0;
+        $totalAmount = 0;
+        $normalized = [];
+
+        foreach ($rawItems as $item) {
+            $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
+            $packageQty = (float) str_replace(',', '', (string) $packageRaw);
+            $paisa = (float) ($item['price'] ?? 0);
+            $itemSubtotal = round($packageQty * $paisa, 2);
+
+            $taxPct = (float) ($item['tax_percentage'] ?? 0);
+            $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
+                ? (float) $item['tax_amount']
+                : round(($itemSubtotal * $taxPct) / 100, 2);
+            $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
+                ? (float) $item['amount']
+                : round($itemSubtotal + $taxAmt, 2);
+
+            $subtotal += $itemSubtotal;
+            $totalTax += $taxAmt;
+            $totalAmount += $lineAmt;
+
+            $normalized[] = [
+                'package'         => $packageQty,
+                'product_package' => (string) ($packageRaw ?: $packageQty),
+                'price'           => $paisa,
+                'subtotal'        => $itemSubtotal,
+                'tax_percentage'  => $taxPct,
+                'tax_amount'      => $taxAmt,
+                'amount'          => $lineAmt,
+            ];
+        }
+
+        return [
+            'subtotal'     => round($subtotal, 2),
+            'total_tax'    => round($totalTax, 2),
+            'total_amount' => round($totalAmount, 2),
+            'items'        => $normalized,
+        ];
+    }
+
+    /**
+     * Persist proposal line items, optionally replacing existing items.
+     */
+    private function persistProposalItems(Proposal $proposal, array $normalizedItems, bool $replace = false): void
+    {
+        if ($replace) {
+            $proposal->items()->delete();
+        }
+        foreach ($normalizedItems as $itemRow) {
+            ProposalItem::create(array_merge(['proposal_id' => $proposal->proposal_id], $itemRow));
+        }
+    }
+
+    /**
      * Store a new proposal with product package items.
      * Accessible via POST api/v1/proposals
      */
@@ -272,37 +635,7 @@ class ProposalApiController extends Controller
             return $this->permissionDeniedResponse('create Proposal');
         }
 
-        // Accept items formatted as JSON string or array
-        $itemsInput = $request->input('items', []);
-        if (is_string($itemsInput)) {
-            $decoded = json_decode($itemsInput, true);
-            $itemsInput = is_array($decoded) ? $decoded : [];
-        }
-        $request->merge(['items' => $itemsInput]);
-
-        $validator = Validator::make($request->all(), [
-            'customer_name'           => ['required', 'string', 'max:255'],
-            'customer_type'           => ['nullable', 'string', 'max:50'],
-            'customer_mobile'         => ['required', 'string', 'max:20'],
-            'customer_email'          => ['nullable', 'email', 'max:255'],
-            'email'                   => ['nullable', 'email', 'max:255'],
-            'customer_id'             => ['nullable', 'exists:customers,customer_id'],
-            'lead_requirement_id'     => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
-            'sales_manager_id'        => ['nullable', 'exists:users,id'],
-            'sales_manager_name'      => ['nullable', 'string', 'max:255'],
-            'sales_manager_mobile'    => ['nullable', 'string', 'max:20'],
-            'notes'                   => ['nullable', 'string'],
-            'status'                  => ['nullable', 'string', 'max:30'],
-            'items'                   => ['required', 'array', 'min:1'],
-            'items.*.package'         => ['nullable', 'numeric', 'min:0'],
-            'items.*.product_package' => ['nullable','numeric'],
-            'items.*.price'           => ['required', 'numeric', 'min:0'],
-            'items.*.subtotal'        => ['nullable', 'numeric', 'min:0'],
-            'items.*.tax_percentage'  => ['nullable', 'numeric', 'min:0'],
-            'items.*.tax_amount'      => ['nullable', 'numeric', 'min:0'],
-            'items.*.amount'          => ['nullable', 'numeric', 'min:0'],
-        ]);
-
+        $validator = $this->validateProposalInput($request);
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
@@ -312,102 +645,40 @@ class ProposalApiController extends Controller
         }
 
         $validated = $validator->validated();
+        $party = $this->resolvePartyDetails($validated);
+        if (empty($party['customer_name']) || empty($party['customer_mobile'])) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Customer name and mobile number are required.',
+            ], 422);
+        }
+
+        $reqMeta = $this->resolveRequirementsMetadata($request);
+        $computed = $this->prepareItemsAndTotals($validated['items']);
 
         DB::beginTransaction();
         try {
-            // Resolve Lead Requirement Name
-            $leadRequirementName = null;
-            if (!empty($validated['lead_requirement_id'])) {
-                $lr = LeadRequirement::find($validated['lead_requirement_id']);
-                $leadRequirementName = $lr?->name;
-            }
-
-            // Resolve Sales Manager Name & Mobile
-            $salesManagerId = !empty($validated['sales_manager_id']) ? (int) $validated['sales_manager_id'] : null;
-            $salesManagerName = $validated['sales_manager_name'] ?? null;
-            $salesManagerMobile = $validated['sales_manager_mobile'] ?? null;
-
-            if (!empty($salesManagerId)) {
-                $sm = User::find($salesManagerId);
-                if ($sm) {
-                    $salesManagerName = $sm->name;
-                    $salesManagerMobile = $salesManagerMobile ?: $sm->mobile_number;
-                }
-            }
-
-            // Calculations based on Package * Paisa
-            $subtotal = 0;
-            $totalTax = 0;
-            $totalAmount = 0;
-
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount']
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount']
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                $subtotal += $itemSubtotal;
-                $totalTax += $taxAmt;
-                $totalAmount += $lineAmt;
-            }
-
-            $proposalNumber = $this->generateProposalNumber();
-            $customerEmail = $validated['customer_email'] ?? $validated['email'] ?? null;
-            $customerType = !empty($validated['customer_type']) ? strtolower($validated['customer_type']) : 'user';
-
             $proposal = Proposal::create([
-                'proposal_number'        => $proposalNumber,
-                'customer_id'            => $validated['customer_id'] ?? null,
-                'customer_name'          => $validated['customer_name'],
-                'customer_type'          => $customerType,
-                'customer_mobile'        => $validated['customer_mobile'],
-                'customer_email'         => $customerEmail,
-                'lead_requirement_id'    => $validated['lead_requirement_id'] ?? null,
-                'lead_requirement_name'  => $leadRequirementName,
-                'sales_manager_id'       => $salesManagerId,
-                'sales_manager_name'     => $salesManagerName,
-                'sales_manager_mobile'   => $salesManagerMobile,
+                'proposal_number'        => $this->generateProposalNumber(),
+                'customer_id'            => $party['customer_id'],
+                'customer_name'          => $party['customer_name'],
+                'customer_type'          => $party['customer_type'],
+                'customer_mobile'        => $party['customer_mobile'],
+                'customer_email'         => $party['customer_email'],
+                'lead_requirement_id'    => $reqMeta['primary_id'],
+                'lead_requirement_name'  => $reqMeta['names'],
+                'sales_manager_id'       => $party['sales_manager_id'],
+                'sales_manager_name'     => $party['sales_manager_name'],
+                'sales_manager_mobile'   => $party['sales_manager_mobile'],
                 'notes'                  => $validated['notes'] ?? null,
-                'subtotal'               => round($subtotal, 2),
-                'total_tax'              => round($totalTax, 2),
-                'total_amount'           => round($totalAmount, 2),
+                'subtotal'               => $computed['subtotal'],
+                'total_tax'              => $computed['total_tax'],
+                'total_amount'           => $computed['total_amount'],
                 'status'                 => $validated['status'] ?? 'Active',
                 'created_by'             => $currentUser?->id,
             ]);
 
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount']
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount']
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                ProposalItem::create([
-                    'proposal_id'     => $proposal->proposal_id,
-                    'package'         => $packageQty,
-                    'product_package' => (string) ($packageRaw ?: $packageQty),
-                    'price'           => $paisa,
-                    'subtotal'        => $itemSubtotal,
-                    'tax_percentage'  => $taxPct,
-                    'tax_amount'      => $taxAmt,
-                    'amount'          => $lineAmt,
-                ]);
-            }
+            $this->persistProposalItems($proposal, $computed['items']);
 
             AuditLogger::log(
                 event: 'create',
@@ -419,10 +690,13 @@ class ProposalApiController extends Controller
 
             DB::commit();
 
+            $proposal->load(['items', 'customer', 'leadRequirement', 'salesManager']);
+            $this->hydrateProposalResponse($proposal);
+
             return response()->json([
                 'status'  => true,
                 'message' => 'Proposal created successfully.',
-                'data'    => $proposal->load(['items', 'customer', 'leadRequirement', 'salesManager']),
+                'data'    => $proposal,
             ], 201);
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -461,6 +735,8 @@ class ProposalApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
 
+        $this->hydrateProposalResponse($proposal);
+
         return response()->json([
             'status'  => true,
             'message' => 'Proposal details retrieved successfully.',
@@ -486,6 +762,8 @@ class ProposalApiController extends Controller
         if (!$proposal) {
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
+
+        $this->hydrateProposalResponse($proposal, true);
 
         return response()->json([
             'status'  => true,
@@ -513,36 +791,7 @@ class ProposalApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
 
-        $itemsInput = $request->input('items', []);
-        if (is_string($itemsInput)) {
-            $decoded = json_decode($itemsInput, true);
-            $itemsInput = is_array($decoded) ? $decoded : [];
-        }
-        $request->merge(['items' => $itemsInput]);
-
-        $validator = Validator::make($request->all(), [
-            'customer_name'           => ['required', 'string', 'max:255'],
-            'customer_type'           => ['nullable', 'string', 'max:50'],
-            'customer_mobile'         => ['required', 'string', 'max:20'],
-            'customer_email'          => ['nullable', 'email', 'max:255'],
-            'email'                   => ['nullable', 'email', 'max:255'],
-            'customer_id'             => ['nullable', 'exists:customers,customer_id'],
-            'lead_requirement_id'     => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
-            'sales_manager_id'        => ['nullable', 'exists:users,id'],
-            'sales_manager_name'      => ['nullable', 'string', 'max:255'],
-            'sales_manager_mobile'    => ['nullable', 'string', 'max:20'],
-            'notes'                   => ['nullable', 'string'],
-            'status'                  => ['nullable', 'string', 'max:30'],
-            'items'                   => ['required', 'array', 'min:1'],
-            'items.*.package'         => ['nullable', 'numeric', 'min:0'],
-            'items.*.product_package' => ['nullable'],
-            'items.*.price'           => ['required', 'numeric', 'min:0'],
-            'items.*.subtotal'        => ['nullable', 'numeric', 'min:0'],
-            'items.*.tax_percentage'  => ['nullable', 'numeric', 'min:0'],
-            'items.*.tax_amount'      => ['nullable', 'numeric', 'min:0'],
-            'items.*.amount'          => ['nullable', 'numeric', 'min:0'],
-        ]);
-
+        $validator = $this->validateProposalInput($request);
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
@@ -552,99 +801,38 @@ class ProposalApiController extends Controller
         }
 
         $validated = $validator->validated();
+        $party = $this->resolvePartyDetails($validated, $proposal);
+        if (empty($party['customer_name']) || empty($party['customer_mobile'])) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Customer name and mobile number are required.',
+            ], 422);
+        }
+
+        $reqMeta = $this->resolveRequirementsMetadata($request);
+        $computed = $this->prepareItemsAndTotals($validated['items']);
 
         DB::beginTransaction();
         try {
-            $leadRequirementName = null;
-            if (!empty($validated['lead_requirement_id'])) {
-                $lr = LeadRequirement::find($validated['lead_requirement_id']);
-                $leadRequirementName = $lr?->name;
-            }
-
-            $salesManagerId = !empty($validated['sales_manager_id']) ? (int) $validated['sales_manager_id'] : null;
-            $salesManagerName = $validated['sales_manager_name'] ?? null;
-            $salesManagerMobile = $validated['sales_manager_mobile'] ?? null;
-
-            if (!empty($salesManagerId)) {
-                $sm = User::find($salesManagerId);
-                if ($sm) {
-                    $salesManagerName = $sm->name;
-                    $salesManagerMobile = $salesManagerMobile ?: $sm->mobile_number;
-                }
-            }
-
-            // Calculations based on Package * Paisa
-            $subtotal = 0;
-            $totalTax = 0;
-            $totalAmount = 0;
-
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount']
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount']
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                $subtotal += $itemSubtotal;
-                $totalTax += $taxAmt;
-                $totalAmount += $lineAmt;
-            }
-
-            $customerEmail = $validated['customer_email'] ?? $validated['email'] ?? $proposal->customer_email;
-            $customerType = !empty($validated['customer_type']) ? strtolower($validated['customer_type']) : ($proposal->customer_type ?: 'user');
-
             $proposal->update([
-                'customer_id'            => $validated['customer_id'] ?? null,
-                'customer_name'          => $validated['customer_name'],
-                'customer_type'          => $customerType,
-                'customer_mobile'        => $validated['customer_mobile'],
-                'customer_email'         => $customerEmail,
-                'lead_requirement_id'    => $validated['lead_requirement_id'] ?? null,
-                'lead_requirement_name'  => $leadRequirementName,
-                'sales_manager_id'       => $salesManagerId,
-                'sales_manager_name'     => $salesManagerName,
-                'sales_manager_mobile'   => $salesManagerMobile,
+                'customer_id'            => $party['customer_id'],
+                'customer_name'          => $party['customer_name'],
+                'customer_type'          => $party['customer_type'],
+                'customer_mobile'        => $party['customer_mobile'],
+                'customer_email'         => $party['customer_email'],
+                'lead_requirement_id'    => $reqMeta['primary_id'],
+                'lead_requirement_name'  => $reqMeta['names'],
+                'sales_manager_id'       => $party['sales_manager_id'],
+                'sales_manager_name'     => $party['sales_manager_name'],
+                'sales_manager_mobile'   => $party['sales_manager_mobile'],
                 'notes'                  => $validated['notes'] ?? null,
                 'status'                 => $validated['status'] ?? $proposal->status,
-                'subtotal'               => round($subtotal, 2),
-                'total_tax'              => round($totalTax, 2),
-                'total_amount'           => round($totalAmount, 2),
+                'subtotal'               => $computed['subtotal'],
+                'total_tax'              => $computed['total_tax'],
+                'total_amount'           => $computed['total_amount'],
             ]);
 
-            // Replace items
-            $proposal->items()->delete();
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount']
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount']
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                ProposalItem::create([
-                    'proposal_id'     => $proposal->proposal_id,
-                    'package'         => $packageQty,
-                    'product_package' => (string) ($packageRaw ?: $packageQty),
-                    'price'           => $paisa,
-                    'subtotal'        => $itemSubtotal,
-                    'tax_percentage'  => $taxPct,
-                    'tax_amount'      => $taxAmt,
-                    'amount'          => $lineAmt,
-                ]);
-            }
+            $this->persistProposalItems($proposal, $computed['items'], true);
 
             AuditLogger::log(
                 event: 'update',
@@ -656,10 +844,13 @@ class ProposalApiController extends Controller
 
             DB::commit();
 
+            $proposal->load(['items', 'customer', 'leadRequirement', 'salesManager']);
+            $this->hydrateProposalResponse($proposal);
+
             return response()->json([
                 'status'  => true,
                 'message' => 'Proposal updated successfully.',
-                'data'    => $proposal->load(['items', 'customer', 'leadRequirement', 'salesManager']),
+                'data'    => $proposal,
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
