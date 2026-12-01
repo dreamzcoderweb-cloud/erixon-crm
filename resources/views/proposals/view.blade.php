@@ -248,15 +248,27 @@
                         </h6>
                     </div>
 
-                    <!-- Customer Name Text Input -->
+                    <!-- Customer Name Searchable Dropdown -->
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold" for="customer_name">
+                        <label class="form-label fw-semibold" for="customer_select">
                             Customer Name <span class="text-danger">*</span>
                         </label>
-                        <div class="input-group">
-                            <span class="input-group-text bg-light"><i class="bx bx-user"></i></span>
-                            <input type="text" class="form-control" id="customer_name" name="customer_name" placeholder="Enter customer name" required>
-                        </div>
+                        <select class="form-select" id="customer_select" style="width: 100%;">
+                            <option value="">-- Search & Select Customer or Type Name --</option>
+                            @if(isset($customers))
+                                @foreach($customers as $c)
+                                    <option value="{{ $c->customer_id }}"
+                                        data-id="{{ $c->customer_id }}"
+                                        data-name="{{ $c->name }}"
+                                        data-type="{{ $c->customer_type ?? 'user' }}"
+                                        data-mobile="{{ $c->mobile }}"
+                                        data-email="{{ $c->email }}">
+                                        {{ $c->name }} ({{ $c->mobile }}) [{{ ucfirst($c->customer_type ?? 'user') }}]
+                                    </option>
+                                @endforeach
+                            @endif
+                        </select>
+                        <input type="hidden" name="customer_name" id="customer_name" required>
                         <input type="hidden" name="customer_id" id="customer_id">
                     </div>
 
@@ -296,22 +308,19 @@
                         </div>
                     </div>
 
-                    <!-- Lead Requirement -->
+                    <!-- Lead Requirement (Multiple Select) -->
                     <div class="col-md-12">
                         <label class="form-label fw-semibold" for="lead_requirement_id">
-                            Lead Requirement
+                            Lead Requirement(s) <span class="text-muted small">(Multiple Select)</span>
                         </label>
-                        <div class="input-group">
-                            <span class="input-group-text bg-light"><i class="bx bx-list-check"></i></span>
-                            <select class="form-select" id="lead_requirement_id" name="lead_requirement_id">
-                                <option value="">-- Select Lead Requirement --</option>
-                                @if(isset($leadRequirements))
-                                    @foreach($leadRequirements as $lr)
-                                        <option value="{{ $lr->lead_requirements_id }}">{{ $lr->name }}</option>
-                                    @endforeach
-                                @endif
-                            </select>
-                        </div>
+                        <select class="form-select" id="lead_requirement_id" name="lead_requirement_id[]" multiple style="width: 100%;">
+                            @if(isset($leadRequirements))
+                                @foreach($leadRequirements as $lr)
+                                    <option value="{{ $lr->lead_requirements_id }}" data-name="{{ $lr->name }}">{{ $lr->name }}</option>
+                                @endforeach
+                            @endif
+                        </select>
+                        <div class="form-text text-muted">Select one or more lead requirements. Their Product Package & Pricing slabs will appear below.</div>
                     </div>
                 </div>
 
@@ -328,14 +337,15 @@
                     </div>
 
                     <!-- Lead Requirement Pre-configured Slabs -->
-                    <div id="proposalSlabsWrapper" class="d-none alert alert-light border border-primary py-2 px-3 mb-3">
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="small fw-semibold text-primary">
+                    <div id="proposalSlabsWrapper" class="d-none alert alert-light border border-primary p-3 mb-3">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2 pb-2 border-bottom">
+                            <div class="small fw-bold text-primary">
                                 <i class="bx bx-purchase-tag-alt me-1"></i> Pre-configured Slabs (<span id="slabCustTypeBadge" class="text-uppercase badge bg-label-info">User</span>):
                             </div>
-                            <div class="d-flex align-items-center flex-wrap gap-1" id="proposalSlabsButtons">
-                                <!-- Dynamic slab pills inserted via JS -->
-                            </div>
+                            <small class="text-muted">Click any slab to add it to Product Package & Pricing table</small>
+                        </div>
+                        <div id="proposalSlabsContainer" class="d-flex flex-column gap-2">
+                            <!-- Dynamic requirement groups inserted via JS -->
                         </div>
                     </div>
 
@@ -344,7 +354,7 @@
                             <thead class="table-light">
                                 <tr>
                                     <th style="min-width: 200px;">Package <span class="text-danger">*</span></th>
-                                    <th style="width: 160px; min-width: 150px;">Paisa (Price ₹) <span class="text-danger">*</span></th>
+                                    <th style="width: 160px; min-width: 150px;">Price (₹) <span class="text-danger">*</span></th>
                                     <th>Amount (₹)</th>
                                     <th style="width: 125px; min-width: 115px;" class="text-center">Tax (%)</th>
                                     <th style="width: 150px; min-width: 140px;">Tax Amount (₹)</th>
@@ -493,7 +503,7 @@
                             <tr>
                                 <th style="width: 40px;" class="text-center">#</th>
                                 <th>Package</th>
-                                <th class="text-end">Paisa (Price ₹)</th>
+                                <th class="text-end">Price (₹)</th>
                                 <th class="text-end">Amount (₹)</th>
                                 <th class="text-center">Tax (%)</th>
                                 <th class="text-end">Tax Amount (₹)</th>

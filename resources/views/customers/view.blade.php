@@ -756,6 +756,8 @@
         </div>
     </div>
 
+    @include('customers.details_modal')
+
     @push('scripts')
     <script>
         $(document).ready(function() {

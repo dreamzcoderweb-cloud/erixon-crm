@@ -22,7 +22,7 @@ class PendingWorkApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $query = PendingWork::forUser($user)->with('user:id,name,email,mobile_number');
+        $query = PendingWork::forUser($user)->with('user:id,name,email,mobile_number,designation ');
 
         // Allow Admin to filter by specific staff user_id
         if ($request->filled('staff_id') && ($user->isAdmin() || $user->isSuperAdmin())) {

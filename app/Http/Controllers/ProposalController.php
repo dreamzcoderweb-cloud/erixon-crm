@@ -148,7 +148,8 @@ class ProposalController extends Controller
             'customer_email'         => ['nullable', 'string', 'email', 'max:255'],
             'email'                  => ['nullable', 'string', 'email', 'max:255'],
             'customer_id'            => ['nullable', 'exists:customers,customer_id'],
-            'lead_requirement_id'    => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
+            'lead_requirement_id'    => ['nullable'],
+            'lead_requirement_ids'   => ['nullable', 'array'],
             'sales_manager_id'       => ['nullable', 'exists:users,id'],
             'sales_manager_name'     => ['nullable', 'string', 'max:255'],
             'sales_manager_mobile'   => ['nullable', 'string', 'max:20'],
@@ -167,11 +168,21 @@ class ProposalController extends Controller
         try {
             $user = Auth::user();
 
-            // Resolve Lead Requirement Name
+            // Resolve Lead Requirement Name(s) and Primary ID
+            $rawReqIds = $request->input('lead_requirement_id');
+            if (!is_array($rawReqIds)) {
+                $rawReqIds = $rawReqIds ? [$rawReqIds] : [];
+            }
+            if (empty($rawReqIds) && $request->filled('lead_requirement_ids')) {
+                $rawReqIds = (array) $request->input('lead_requirement_ids');
+            }
+            $cleanReqIds = array_values(array_filter($rawReqIds));
+            $primaryReqId = !empty($cleanReqIds) ? (int)$cleanReqIds[0] : null;
+
             $leadRequirementName = null;
-            if (!empty($validated['lead_requirement_id'])) {
-                $lr = LeadRequirement::find($validated['lead_requirement_id']);
-                $leadRequirementName = $lr?->name;
+            if (!empty($cleanReqIds)) {
+                $names = LeadRequirement::whereIn('lead_requirements_id', $cleanReqIds)->pluck('name')->toArray();
+                $leadRequirementName = implode(', ', $names);
             }
 
             // Resolve Sales Manager Name & Mobile
@@ -230,7 +241,7 @@ class ProposalController extends Controller
                 'customer_type'          => $customerType,
                 'customer_mobile'        => $validated['customer_mobile'],
                 'customer_email'         => $customerEmail,
-                'lead_requirement_id'    => $validated['lead_requirement_id'] ?? null,
+                'lead_requirement_id'    => $primaryReqId,
                 'lead_requirement_name'  => $leadRequirementName,
                 'sales_manager_id'       => $salesManagerId,
                 'sales_manager_name'     => $salesManagerName,
@@ -342,6 +353,17 @@ class ProposalController extends Controller
             }
         }
 
+        // Resolve lead requirement IDs if multiple or single
+        $reqIds = [];
+        if (!empty($proposal->lead_requirement_name)) {
+            $reqNames = array_map('trim', explode(',', $proposal->lead_requirement_name));
+            $reqIds = LeadRequirement::whereIn('name', $reqNames)->pluck('lead_requirements_id')->toArray();
+        }
+        if (empty($reqIds) && !empty($proposal->lead_requirement_id)) {
+            $reqIds = [(int)$proposal->lead_requirement_id];
+        }
+        $proposal->lead_requirement_ids = $reqIds;
+
         return response()->json([
             'status' => true,
             'data'   => $proposal,
@@ -365,7 +387,8 @@ class ProposalController extends Controller
             'customer_email'         => ['nullable', 'string', 'email', 'max:255'],
             'email'                  => ['nullable', 'string', 'email', 'max:255'],
             'customer_id'            => ['nullable', 'exists:customers,customer_id'],
-            'lead_requirement_id'    => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
+            'lead_requirement_id'    => ['nullable'],
+            'lead_requirement_ids'   => ['nullable', 'array'],
             'sales_manager_id'       => ['nullable', 'exists:users,id'],
             'sales_manager_name'     => ['nullable', 'string', 'max:255'],
             'sales_manager_mobile'   => ['nullable', 'string', 'max:20'],
@@ -385,10 +408,21 @@ class ProposalController extends Controller
         try {
             $user = Auth::user();
 
+            // Resolve Lead Requirement Name(s) and Primary ID
+            $rawReqIds = $request->input('lead_requirement_id');
+            if (!is_array($rawReqIds)) {
+                $rawReqIds = $rawReqIds ? [$rawReqIds] : [];
+            }
+            if (empty($rawReqIds) && $request->filled('lead_requirement_ids')) {
+                $rawReqIds = (array) $request->input('lead_requirement_ids');
+            }
+            $cleanReqIds = array_values(array_filter($rawReqIds));
+            $primaryReqId = !empty($cleanReqIds) ? (int)$cleanReqIds[0] : null;
+
             $leadRequirementName = null;
-            if (!empty($validated['lead_requirement_id'])) {
-                $lr = LeadRequirement::find($validated['lead_requirement_id']);
-                $leadRequirementName = $lr?->name;
+            if (!empty($cleanReqIds)) {
+                $names = LeadRequirement::whereIn('lead_requirements_id', $cleanReqIds)->pluck('name')->toArray();
+                $leadRequirementName = implode(', ', $names);
             }
 
             $salesManagerId = !empty($validated['sales_manager_id']) ? (int) $validated['sales_manager_id'] : null;
@@ -441,7 +475,7 @@ class ProposalController extends Controller
                 'customer_type'          => $customerType,
                 'customer_mobile'        => $validated['customer_mobile'],
                 'customer_email'         => $customerEmail,
-                'lead_requirement_id'    => $validated['lead_requirement_id'] ?? null,
+                'lead_requirement_id'    => $primaryReqId,
                 'lead_requirement_name'  => $leadRequirementName,
                 'sales_manager_id'       => $salesManagerId,
                 'sales_manager_name'     => $salesManagerName,

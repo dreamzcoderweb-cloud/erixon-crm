@@ -179,11 +179,21 @@ class LeadRequirementController extends Controller
     public function getPrices(Request $request, $id)
     {
         $customerType = $request->query('customer_type');
-        $prices = LeadRequirementPrice::where('lead_requirement_id', $id)
-            ->where('status', 1)
-            ->forCustomerType($customerType)
-            ->orderBy('quantity', 'asc')
-            ->get();
+        $query = LeadRequirementPrice::where('lead_requirement_id', $id)
+            ->where('status', 1);
+
+        // If strict filtering is explicitly requested
+        if ($request->boolean('strict') && !empty($customerType)) {
+            $query->forCustomerType($customerType);
+        }
+
+        // Prioritize slabs matching the selected customer_type first, then 'all', then others
+        if (!empty($customerType)) {
+            $type = strtolower(trim($customerType));
+            $query->orderByRaw("CASE WHEN customer_type = ? THEN 1 WHEN customer_type = 'all' THEN 2 ELSE 3 END", [$type]);
+        }
+
+        $prices = $query->orderBy('quantity', 'asc')->get();
 
         return response()->json([
             'status' => true,

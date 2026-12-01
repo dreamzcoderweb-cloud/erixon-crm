@@ -86,7 +86,7 @@
                                             <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
                                             <th style="min-width: 130px;">Package Name <span class="text-danger">*</span></th>
                                             <th style="min-width: 110px;">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Paisa (Price ₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 120px;">Price (₹) <span class="text-danger">*</span></th>
                                             <th style="min-width: 120px;">Subtotal (₹)</th>
                                             <th style="min-width: 90px;">Tax (%)</th>
                                             <th style="min-width: 110px;">Tax Amt (₹)</th>
@@ -168,7 +168,7 @@
                                             <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
                                             <th style="min-width: 130px;">Package Name <span class="text-danger">*</span></th>
                                             <th style="min-width: 110px;">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Paisa (Price ₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 120px;">Price (₹) <span class="text-danger">*</span></th>
                                             <th style="min-width: 120px;">Subtotal (₹)</th>
                                             <th style="min-width: 90px;">Tax (%)</th>
                                             <th style="min-width: 110px;">Tax Amt (₹)</th>
@@ -181,7 +181,7 @@
                                     </tbody>
                                 </table>
                             </div>
-                            <small class="text-muted d-block mt-2"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity × Paisa (Price ₹); Total = Subtotal + Tax Amount</small>
+                            <small class="text-muted d-block mt-2"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity ×  Price (₹); Total = Subtotal + Tax Amount</small>
                         </div>
                     </div>
                     <div class="modal-footer bg-light border-top py-3 gap-2">

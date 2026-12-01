@@ -50,10 +50,31 @@ $(document).ready(function () {
     }
 
     // -------------------------------------------------------------
-    // 1. Select2 Dropdowns (Sales Manager)
+    // 1. Select2 Dropdowns (Customer, Lead Requirements, Sales Manager)
     // -------------------------------------------------------------
     function initSelect2Dropdowns() {
         if ($.fn.select2) {
+            // Customer Name Select2 Searchable Dropdown with tags (allow typing custom name or picking existing)
+            if (!$('#customer_select').hasClass('select2-hidden-accessible')) {
+                $('#customer_select').select2({
+                    dropdownParent: $('#proposalModal'),
+                    placeholder: '-- Search & Select Customer or Type Name --',
+                    allowClear: true,
+                    tags: true,
+                    width: '100%'
+                });
+            }
+
+            // Lead Requirement(s) Multiple Select2 Dropdown
+            if (!$('#lead_requirement_id').hasClass('select2-hidden-accessible')) {
+                $('#lead_requirement_id').select2({
+                    dropdownParent: $('#proposalModal'),
+                    placeholder: '-- Select Lead Requirement(s) --',
+                    allowClear: true,
+                    width: '100%'
+                });
+            }
+
             // Sales Manager Select2 Searchable Dropdown
             if (!$('#sales_manager_id').hasClass('select2-hidden-accessible')) {
                 $('#sales_manager_id').select2({
@@ -69,6 +90,37 @@ $(document).ready(function () {
     // Initialize or re-align Select2 whenever modal is displayed
     $('#proposalModal').on('shown.bs.modal', function () {
         initSelect2Dropdowns();
+    });
+
+    // Handle Customer Searchable Dropdown Selection & Auto-fill
+    $('#customer_select').on('change select2:select', function () {
+        const $selected = $(this).find('option:selected');
+        const selectedVal = $(this).val();
+
+        if (!selectedVal) {
+            $('#customer_id').val('');
+            $('#customer_name').val('');
+            return;
+        }
+
+        const custId = $selected.data('id');
+        const custName = $selected.data('name') || (typeof selectedVal === 'string' ? selectedVal : '');
+        const custType = $selected.data('type') || '';
+        const custMobile = $selected.data('mobile') || '';
+        const custEmail = $selected.data('email') || '';
+
+        $('#customer_id').val(custId || '');
+        $('#customer_name').val(custName);
+
+        if (custType) {
+            $('#customer_type').val(custType.toLowerCase()).trigger('change');
+        }
+        if (custMobile) {
+            $('#customer_mobile').val(custMobile);
+        }
+        if (custEmail) {
+            $('#customer_email').val(custEmail);
+        }
     });
 
     // Handle Sales Manager Selection & Auto-populate Mobile
@@ -231,56 +283,123 @@ $(document).ready(function () {
     });
 
     // -------------------------------------------------------------
-    // Lead Requirement Pre-configured Slabs Auto-Loader
+    // Lead Requirement Pre-configured Slabs Auto-Loader (Supports Multiple Requirements)
     // -------------------------------------------------------------
     function loadRequirementSlabs() {
-        let reqId = $('#lead_requirement_id').val();
+        let rawVal = $('#lead_requirement_id').val();
+        let reqIds = [];
+        if (Array.isArray(rawVal)) {
+            reqIds = rawVal;
+        } else if (rawVal) {
+            reqIds = [rawVal];
+        }
+        reqIds = reqIds.filter(id => id && String(id).trim() !== '');
+
         let custType = $('#customer_type').val() || 'user';
         let $wrapper = $('#proposalSlabsWrapper');
-        let $buttons = $('#proposalSlabsButtons');
+        let $container = $('#proposalSlabsContainer');
         let $badge = $('#slabCustTypeBadge');
 
-        if (!reqId) {
+        if (reqIds.length === 0) {
             $wrapper.addClass('d-none');
-            $buttons.empty();
+            $container.empty();
             return;
         }
 
         $badge.text(custType).removeClass('bg-label-info bg-label-warning')
             .addClass(custType === 'reseller' ? 'bg-label-warning' : 'bg-label-info');
 
-        $.ajax({
-            url: appUrl('/admin/lead-requirements/' + reqId + '/prices'),
-            type: 'GET',
-            data: { customer_type: custType },
-            success: function (res) {
-                if (res.status && res.data && res.data.length > 0) {
+        // Fetch prices for all selected requirements
+        let requests = reqIds.map(function (id) {
+            let reqName = $(`#lead_requirement_id option[value="${id}"]`).text().trim() || 'Requirement #' + id;
+            return $.ajax({
+                url: appUrl('/admin/lead-requirements/' + id + '/prices'),
+                type: 'GET',
+                data: { customer_type: custType }
+            }).then(function (res) {
+                return {
+                    reqId: id,
+                    reqName: reqName,
+                    data: (res.status && res.data) ? res.data : []
+                };
+            }).catch(function () {
+                return {
+                    reqId: id,
+                    reqName: reqName,
+                    data: []
+                };
+            });
+        });
+
+        Promise.all(requests).then(function (results) {
+            let hasAnySlabs = false;
+            let groupsHtml = '';
+
+            results.forEach(function (item) {
+                if (item.data && item.data.length > 0) {
+                    hasAnySlabs = true;
                     let btnsHtml = '';
-                    res.data.forEach(function (slab) {
-                        let typeTag = slab.customer_type === 'reseller' ? '<span class="text-warning fw-bold">[Reseller]</span> ' : (slab.customer_type === 'user' ? '<span class="text-info fw-bold">[User]</span> ' : '');
+
+                    item.data.forEach(function (slab) {
+                        let isReseller = slab.customer_type === 'reseller';
+                        let isUser = slab.customer_type === 'user';
+                        let btnOutlineClass = isReseller ? 'btn-outline-warning text-dark' : 'btn-outline-primary';
+                        let typeBadge = isReseller 
+                            ? '<span class="badge bg-warning text-white me-1 fs-tiny py-0 px-1">Reseller</span>' 
+                            : (isUser ? '<span class="badge bg-primary text-white me-1 fs-tiny py-0 px-1">User</span>' : '<span class="badge bg-secondary text-white me-1 fs-tiny py-0 px-1">All</span>');
+
                         btnsHtml += `
-                            <button type="button" class="btn btn-xs btn-outline-primary btn-quick-add-slab shadow-none py-1 px-2"
+                            <button type="button" class="btn btn-xs ${btnOutlineClass} btn-quick-add-slab shadow-none py-1 px-2 d-inline-flex align-items-center"
                                 data-qty="${slab.quantity}"
                                 data-price="${slab.unit_price_paisa}"
                                 data-subtotal="${slab.subtotal}"
                                 data-tax-pct="${slab.tax_percentage}"
                                 data-tax-amt="${slab.tax_amount}"
                                 data-total="${slab.total_amount}"
-                                title="${slab.package_name}: Qty ${slab.quantity} @ ₹${slab.unit_price_paisa} + ${slab.tax_percentage}% GST = ₹${slab.total_amount}">
-                                <i class="bx bx-plus me-1"></i>${typeTag}<strong>${slab.package_name || slab.quantity}</strong> (₹${parseFloat(slab.unit_price_paisa).toFixed(2)} | ₹${parseFloat(slab.total_amount).toLocaleString('en-IN')})
+                                title="${item.reqName} - ${slab.package_name || slab.quantity}: Qty ${slab.quantity} @ ₹${slab.unit_price_paisa} + ${slab.tax_percentage}% GST = ₹${slab.total_amount}">
+                                <i class="bx bx-plus me-1 text-primary"></i>${typeBadge}<strong>${slab.package_name || slab.quantity}</strong>&nbsp;<span class="text-muted">(₹${parseFloat(slab.unit_price_paisa).toFixed(2)} | ₹${parseFloat(slab.total_amount).toLocaleString('en-IN')})</span>
                             </button>
                         `;
                     });
-                    $buttons.html(btnsHtml);
-                    $wrapper.removeClass('d-none');
-                } else {
-                    $wrapper.addClass('d-none');
-                    $buttons.empty();
+
+                    // Build summary tags for slabs in this requirement
+                    let userSlabsCount = item.data.filter(s => s.customer_type === 'user').length;
+                    let resellerSlabsCount = item.data.filter(s => s.customer_type === 'reseller').length;
+                    let countLabels = [];
+                    if (userSlabsCount > 0) countLabels.push(`${userSlabsCount} User`);
+                    if (resellerSlabsCount > 0) countLabels.push(`${resellerSlabsCount} Reseller`);
+                    let countText = countLabels.length > 0 ? countLabels.join(', ') + ' slab(s)' : `${item.data.length} slab(s)`;
+
+                    let matchingCount = item.data.filter(s => s.customer_type === custType || s.customer_type === 'all').length;
+                    let fallbackBadge = (matchingCount === 0 && item.data.length > 0)
+                        ? `<span class="badge bg-label-warning ms-2"><i class="bx bx-info-circle me-1"></i>Showing available ${item.data[0].customer_type} slab(s)</span>` 
+                        : '';
+
+                    groupsHtml += `
+                        <div class="p-2 border rounded bg-white shadow-sm mb-2">
+                            <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-1">
+                                <div class="d-flex align-items-center flex-wrap">
+                                    <span class="badge bg-label-primary fw-bold">
+                                        <i class="bx bx-tag-alt me-1"></i>${item.reqName}
+                                    </span>
+                                    ${fallbackBadge}
+                                </div>
+                                <small class="text-muted fw-semibold">${countText}</small>
+                            </div>
+                            <div class="d-flex align-items-center flex-wrap gap-2">
+                                ${btnsHtml}
+                            </div>
+                        </div>
+                    `;
                 }
-            },
-            error: function () {
+            });
+
+            if (hasAnySlabs) {
+                $container.html(groupsHtml);
+                $wrapper.removeClass('d-none');
+            } else {
+                $container.empty();
                 $wrapper.addClass('d-none');
-                $buttons.empty();
             }
         });
     }
@@ -634,6 +753,8 @@ $(document).ready(function () {
 
         // Reset Select2 Dropdowns
         if ($.fn.select2) {
+            $('#customer_select').val('').trigger('change');
+            $('#lead_requirement_id').val([]).trigger('change');
             $('#sales_manager_id').val('').trigger('change');
         }
 
@@ -641,7 +762,7 @@ $(document).ready(function () {
         $('#proposalModalSubtitle').text('Enter proposal details, product packages, and sales manager');
         $('#saveProposalBtnText').text('Save Proposal');
         $('#proposalSlabsWrapper').addClass('d-none');
-        $('#proposalSlabsButtons').empty();
+        $('#proposalSlabsContainer').empty();
         $('#proposalItemsTbody').empty();
         itemRowIndex = 0;
 
@@ -734,11 +855,47 @@ $(document).ready(function () {
                 $('#customer_type').val(p.customer_type || 'user');
                 $('#customer_mobile').val(p.customer_mobile || '');
                 $('#customer_email').val(p.customer_email || p.email || '');
-                $('#lead_requirement_id').val(p.lead_requirement_id || '');
                 $('#sales_manager_id').val(p.sales_manager_id || '');
                 $('#sales_manager_name').val(p.sales_manager_name || '');
                 $('#sales_manager_mobile').val(p.sales_manager_mobile || '');
                 $('#notes').val(p.notes || '');
+
+                // Set Customer Select2 value
+                if ($.fn.select2) {
+                    if (p.customer_id && $(`#customer_select option[value="${p.customer_id}"]`).length > 0) {
+                        $('#customer_select').val(p.customer_id).trigger('change');
+                    } else if (p.customer_name) {
+                        let $matchedOpt = $('#customer_select option').filter(function () {
+                            return $(this).text().trim().toLowerCase() === p.customer_name.toLowerCase() || $(this).val() == p.customer_name;
+                        });
+                        if ($matchedOpt.length > 0) {
+                            $('#customer_select').val($matchedOpt.val()).trigger('change');
+                        } else {
+                            const custLabel = p.customer_name + (p.customer_mobile ? ` (${p.customer_mobile})` : '');
+                            const newCustOpt = new Option(custLabel, p.customer_id || p.customer_name, true, true);
+                            $(newCustOpt).attr('data-id', p.customer_id || '');
+                            $(newCustOpt).attr('data-name', p.customer_name);
+                            $(newCustOpt).attr('data-mobile', p.customer_mobile || '');
+                            $(newCustOpt).attr('data-email', p.customer_email || p.email || '');
+                            $(newCustOpt).attr('data-type', p.customer_type || 'user');
+                            $('#customer_select').append(newCustOpt).trigger('change');
+                        }
+                    } else {
+                        $('#customer_select').val('').trigger('change');
+                    }
+
+                    // Set Lead Requirements Select2 multiple value
+                    let reqIds = p.lead_requirement_ids || [];
+                    if (reqIds.length === 0 && p.lead_requirement_id) {
+                        reqIds = [String(p.lead_requirement_id)];
+                    } else {
+                        reqIds = reqIds.map(String);
+                    }
+                    $('#lead_requirement_id').val(reqIds).trigger('change');
+                } else {
+                    $('#customer_select').val(p.customer_id || '');
+                    $('#lead_requirement_id').val(p.lead_requirement_id || '');
+                }
 
                 // Set Sales Manager Select2 value
                 if ($.fn.select2) {

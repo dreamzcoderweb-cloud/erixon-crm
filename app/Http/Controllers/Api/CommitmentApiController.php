@@ -22,7 +22,7 @@ class CommitmentApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $query = Commitment::forUser($user)->with('user:id,name,email,mobile_number');
+        $query = Commitment::forUser($user)->with('user:id,name,email,mobile_number,designation');
 
         // Allow Admin to filter by specific staff user_id
         if ($request->filled('staff_id') && ($user->isAdmin() || $user->isSuperAdmin())) {
