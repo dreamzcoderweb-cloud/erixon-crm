@@ -5,13 +5,18 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class BranchApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * List all branches (scoped by user role).
@@ -133,9 +138,14 @@ class BranchApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Permission denied.'], 403);
         }
 
-        $validated = $request->validate([
-            'name'       => ['nullable', 'string', 'max:255'],
-            'code'       => ['nullable', 'string', 'max:50', \Illuminate\Validation\Rule::unique('branches', 'code')->withoutTrashed()],
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['manager_id']);
+        $this->normalizeNullableScalars($payload, ['name', 'code', 'phone', 'email', 'address', 'city', 'state', 'pincode']);
+        $this->normalizeBooleanStatus($payload, 'status', 1);
+
+        $validator = Validator::make($payload, [
+            'name'       => ['required', 'string', 'max:255'],
+            'code'       => ['required', 'string', 'max:50', Rule::unique('branches', 'code')->withoutTrashed()],
             'manager_id' => ['nullable', 'exists:users,id'],
             'phone'      => ['nullable', 'string', 'max:30'],
             'email'      => ['nullable', 'email', 'max:191'],
@@ -143,19 +153,46 @@ class BranchApiController extends Controller
             'city'       => ['nullable', 'string', 'max:100'],
             'state'      => ['nullable', 'string', 'max:100'],
             'pincode'    => ['nullable', 'string', 'max:20'],
-            'status'     => ['nullable', 'in:0,1'],
+            'status'     => ['required', 'in:0,1'],
         ]);
 
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $validated = $validator->validated();
         $validated['created_by'] = $currentUser->id;
-        $validated['status']     = $validated['status'] ?? 1;
+        $validated['status']     = (int) ($validated['status'] ?? 1);
 
-        $branch = Branch::create($validated);
+        try {
+            $branch = DB::transaction(function () use ($validated) {
+                $trashed = Branch::onlyTrashed()->where('code', $validated['code'])->first();
+                if ($trashed) {
+                    $trashed->code = substr($trashed->code, 0, 40) . '_d' . $trashed->id;
+                    $trashed->saveQuietly();
+                }
 
-        if (!empty($branch->manager_id)) {
-            \Illuminate\Support\Facades\DB::table('branch_user')->updateOrInsert(
-                ['user_id' => $branch->manager_id, 'branch_id' => $branch->id],
-                ['is_primary' => true, 'updated_at' => now()]
-            );
+                $branch = Branch::create($validated);
+
+                if (!empty($branch->manager_id)) {
+                    DB::table('branch_user')->updateOrInsert(
+                        ['user_id' => $branch->manager_id, 'branch_id' => $branch->id],
+                        ['is_primary' => true, 'updated_at' => now()]
+                    );
+                }
+
+                return $branch;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Branch API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create branch: ' . $e->getMessage(),
+            ], 500);
         }
 
         return response()->json([
@@ -184,9 +221,16 @@ class BranchApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Branch not found.'], 404);
         }
 
-        $validated = $request->validate([
-            'name'       => ['nullable', 'string', 'max:255'],
-            'code'       => ['nullable', 'string', 'max:50', \Illuminate\Validation\Rule::unique('branches', 'code')->ignore($branch->id)->withoutTrashed()],
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['manager_id']);
+        $this->normalizeNullableScalars($payload, ['name', 'code', 'phone', 'email', 'address', 'city', 'state', 'pincode']);
+        if ($request->has('status')) {
+            $this->normalizeBooleanStatus($payload, 'status', (int) ($branch->status ?? 1));
+        }
+
+        $validator = Validator::make($payload, [
+            'name'       => ['sometimes', 'required', 'string', 'max:255'],
+            'code'       => ['sometimes', 'required', 'string', 'max:50', Rule::unique('branches', 'code')->ignore($branch->id)->withoutTrashed()],
             'manager_id' => ['nullable', 'exists:users,id'],
             'phone'      => ['nullable', 'string', 'max:30'],
             'email'      => ['nullable', 'email', 'max:191'],
@@ -194,16 +238,44 @@ class BranchApiController extends Controller
             'city'       => ['nullable', 'string', 'max:100'],
             'state'      => ['nullable', 'string', 'max:100'],
             'pincode'    => ['nullable', 'string', 'max:20'],
-            'status'     => ['nullable', 'in:0,1'],
+            'status'     => ['sometimes', 'required', 'in:0,1'],
         ]);
 
-        $branch->update($validated);
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
 
-        if (!empty($branch->manager_id)) {
-            \Illuminate\Support\Facades\DB::table('branch_user')->updateOrInsert(
-                ['user_id' => $branch->manager_id, 'branch_id' => $branch->id],
-                ['is_primary' => true, 'updated_at' => now()]
-            );
+        $validated = $validator->validated();
+
+        try {
+            DB::transaction(function () use ($branch, $validated) {
+                if (!empty($validated['code'])) {
+                    $trashed = Branch::onlyTrashed()->where('code', $validated['code'])->where('id', '!=', $branch->id)->first();
+                    if ($trashed) {
+                        $trashed->code = substr($trashed->code, 0, 40) . '_d' . $trashed->id;
+                        $trashed->saveQuietly();
+                    }
+                }
+
+                $branch->update($validated);
+
+                if (!empty($branch->manager_id)) {
+                    DB::table('branch_user')->updateOrInsert(
+                        ['user_id' => $branch->manager_id, 'branch_id' => $branch->id],
+                        ['is_primary' => true, 'updated_at' => now()]
+                    );
+                }
+            });
+        } catch (\Throwable $e) {
+            Log::error('Branch API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update branch: ' . $e->getMessage(),
+            ], 500);
         }
 
         return response()->json([

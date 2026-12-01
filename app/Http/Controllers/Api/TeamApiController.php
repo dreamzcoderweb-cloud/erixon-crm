@@ -5,13 +5,18 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Team;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class TeamApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * List teams with branch filtering and role scoping.
@@ -115,8 +120,14 @@ class TeamApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $branchIds = is_array($branchId) ? $branchId : explode(',', (string)$branchId);
-        $branchIds = array_filter(array_map('intval', $branchIds));
+        $branchIds = $this->normalizeIdArray($branchId);
+        if (empty($branchIds)) {
+            return response()->json([
+                'status'  => true,
+                'message' => 'Teams by branch retrieved successfully.',
+                'data'    => [],
+            ]);
+        }
 
         $query = Team::with('branch:id,name,code')
             ->whereIn('branch_id', $branchIds)
@@ -195,25 +206,57 @@ class TeamApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Permission denied.'], 403);
         }
 
-        $validated = $request->validate([
-            'branch_id'   => ['nullable', 'exists:branches,id'],
-            'name'        => ['nullable', 'string', 'max:255'],
-            'code'        => ['nullable', 'string', 'max:50', \Illuminate\Validation\Rule::unique('teams', 'code')->withoutTrashed()],
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['branch_id', 'leader_id']);
+        $this->normalizeNullableScalars($payload, ['name', 'code', 'description']);
+        $this->normalizeBooleanStatus($payload, 'status', 1);
+
+        $validator = Validator::make($payload, [
+            'branch_id'   => ['required', 'exists:branches,id'],
+            'name'        => ['required', 'string', 'max:255'],
+            'code'        => ['required', 'string', 'max:50', Rule::unique('teams', 'code')->withoutTrashed()],
             'leader_id'   => ['nullable', 'exists:users,id'],
             'description' => ['nullable', 'string'],
-            'status'      => ['nullable', 'in:0,1'],
+            'status'      => ['required', 'in:0,1'],
         ]);
 
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $validated = $validator->validated();
         $validated['created_by'] = $currentUser->id;
-        $validated['status']     = $validated['status'] ?? 1;
+        $validated['status']     = (int) ($validated['status'] ?? 1);
 
-        $team = Team::create($validated);
+        try {
+            $team = DB::transaction(function () use ($validated) {
+                $trashed = Team::onlyTrashed()->where('code', $validated['code'])->first();
+                if ($trashed) {
+                    $trashed->code = substr($trashed->code, 0, 40) . '_d' . $trashed->id;
+                    $trashed->saveQuietly();
+                }
 
-        if (!empty($team->leader_id)) {
-            \Illuminate\Support\Facades\DB::table('team_user')->updateOrInsert(
-                ['user_id' => $team->leader_id, 'team_id' => $team->id],
-                ['role_in_team' => 'leader', 'is_primary' => true, 'updated_at' => now()]
-            );
+                $team = Team::create($validated);
+
+                if (!empty($team->leader_id)) {
+                    DB::table('team_user')->updateOrInsert(
+                        ['user_id' => $team->leader_id, 'team_id' => $team->id],
+                        ['role_in_team' => 'leader', 'is_primary' => true, 'updated_at' => now()]
+                    );
+                }
+
+                return $team;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Team API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create team: ' . $e->getMessage(),
+            ], 500);
         }
 
         return response()->json([
@@ -242,22 +285,57 @@ class TeamApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Team not found.'], 404);
         }
 
-        $validated = $request->validate([
-            'branch_id'   => ['nullable', 'exists:branches,id'],
-            'name'        => ['nullable', 'string', 'max:255'],
-            'code'        => ['nullable', 'string', 'max:50', \Illuminate\Validation\Rule::unique('teams', 'code')->ignore($team->id)->withoutTrashed()],
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['branch_id', 'leader_id']);
+        $this->normalizeNullableScalars($payload, ['name', 'code', 'description']);
+        if ($request->has('status')) {
+            $this->normalizeBooleanStatus($payload, 'status', (int) ($team->status ?? 1));
+        }
+
+        $validator = Validator::make($payload, [
+            'branch_id'   => ['sometimes', 'required', 'exists:branches,id'],
+            'name'        => ['sometimes', 'required', 'string', 'max:255'],
+            'code'        => ['sometimes', 'required', 'string', 'max:50', Rule::unique('teams', 'code')->ignore($team->id)->withoutTrashed()],
             'leader_id'   => ['nullable', 'exists:users,id'],
             'description' => ['nullable', 'string'],
-            'status'      => ['nullable', 'in:0,1'],
+            'status'      => ['sometimes', 'required', 'in:0,1'],
         ]);
 
-        $team->update($validated);
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
 
-        if (!empty($team->leader_id)) {
-            \Illuminate\Support\Facades\DB::table('team_user')->updateOrInsert(
-                ['user_id' => $team->leader_id, 'team_id' => $team->id],
-                ['role_in_team' => 'leader', 'is_primary' => true, 'updated_at' => now()]
-            );
+        $validated = $validator->validated();
+
+        try {
+            DB::transaction(function () use ($team, $validated) {
+                if (!empty($validated['code'])) {
+                    $trashed = Team::onlyTrashed()->where('code', $validated['code'])->where('id', '!=', $team->id)->first();
+                    if ($trashed) {
+                        $trashed->code = substr($trashed->code, 0, 40) . '_d' . $trashed->id;
+                        $trashed->saveQuietly();
+                    }
+                }
+
+                $team->update($validated);
+
+                if (!empty($team->leader_id)) {
+                    DB::table('team_user')->updateOrInsert(
+                        ['user_id' => $team->leader_id, 'team_id' => $team->id],
+                        ['role_in_team' => 'leader', 'is_primary' => true, 'updated_at' => now()]
+                    );
+                }
+            });
+        } catch (\Throwable $e) {
+            Log::error('Team API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update team: ' . $e->getMessage(),
+            ], 500);
         }
 
         return response()->json([

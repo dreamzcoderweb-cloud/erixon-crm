@@ -13,15 +13,17 @@ use App\Models\LeadStage;
 use App\Models\LostReason;
 use App\Models\User;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class LeadApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Dedicated endpoint returning all form metadata, options, and defaults for Add/Edit Lead in mobile app.
@@ -470,23 +472,14 @@ class LeadApiController extends Controller
 
         $isAdmin = $user ? $user->isAdmin() : false;
 
-        // 1. Normalize priority & status
-        $rawPriority = strtolower(trim((string) $request->input('priority', 'medium')));
-        $priority = in_array($rawPriority, ['low', 'medium', 'high', 'urgent'], true) ? $rawPriority : 'medium';
-
-        $rawStatus = $request->input('status', 1);
-        if (is_string($rawStatus)) {
-            $lowerStatus = strtolower(trim($rawStatus));
-            $status = ($lowerStatus === 'inactive' || $lowerStatus === 'closed' || $lowerStatus === '0') ? 0 : 1;
-        } else {
-            $status = $rawStatus ? 1 : 0;
-        }
-
-        // 2. Extract and consolidate dynamic custom fields
+        // 1. Extract dynamic custom fields & normalize mobile payload
         $customFieldsInput = $this->extractCustomFieldsPayload($request);
         [$customRules, $customAttributes] = $this->getCustomFieldsRules(false);
+        $payload = $this->normalizeLeadRequestPayload($request, $customFieldsInput, 'medium', 1);
+        $priority = $payload['priority'];
+        $status = $payload['status'];
 
-        // 3. Build validation rules for all Admin Lead Modal fields
+        // 2. Build validation rules for all Admin Lead Modal fields
         $baseRules = [
             'branch_id'           => ['nullable'],
             'branch_ids'          => ['nullable', 'array'],
@@ -536,11 +529,6 @@ class LeadApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
-        $payload = $request->all();
-        $payload['priority'] = $priority;
-        $payload['status'] = $status;
-        $payload['custom_fields'] = $customFieldsInput;
-
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -555,7 +543,7 @@ class LeadApiController extends Controller
 
         // Stage logic: hide/nullify lost_reason_id & next_followup_date
         $lostReasonId = !empty($validated['lost_reason_id']) ? (int) $validated['lost_reason_id'] : null;
-        $nextFollowupDate = !empty($validated['next_followup_date']) ? $validated['next_followup_date'] : null;
+        $nextFollowupDate = $this->parseDateYmd($validated['next_followup_date'] ?? null);
         $isSaleClosed = false;
 
         if (!empty($validated['lead_stage_id'])) {
@@ -576,8 +564,8 @@ class LeadApiController extends Controller
 
         // Process multiple branches and teams safely against live DB rows
         $resolvedOrg = User::resolveValidBranchesAndTeams(
-            $request->input('branch_ids', $request->input('branch_id')),
-            $request->input('team_ids', $request->input('team_id')),
+            $payload['branch_ids'] ?? ($payload['branch_id'] ?? null),
+            $payload['team_ids'] ?? ($payload['team_id'] ?? null),
             $user
         );
         $branchIds = $resolvedOrg['branch_ids'];
@@ -587,10 +575,10 @@ class LeadApiController extends Controller
 
         // Resolve or create Customer
         $customerId = null;
-        $custName = trim((string) ($request->input('customer_name') ?? $request->input('name') ?? ''));
-        $custMobile = trim((string) $request->input('mobile', ''));
-        $custEmail = $request->filled('email') ? trim((string) $request->input('email')) : null;
-        $custType = in_array(strtolower((string) $request->input('customer_type')), ['reseller'], true) ? 'reseller' : 'user';
+        $custName = trim((string) ($validated['customer_name'] ?? $validated['name'] ?? ''));
+        $custMobile = trim((string) ($validated['mobile'] ?? ''));
+        $custEmail = !empty($validated['email']) ? trim((string) $validated['email']) : null;
+        $custType = !empty($validated['customer_type']) ? $validated['customer_type'] : 'user';
 
         $customer = null;
         try {
@@ -666,6 +654,18 @@ class LeadApiController extends Controller
 
         if (!empty($customer)) {
             $customerId = $customer->customer_id;
+            if ($custName === '' && !empty($customer->name)) {
+                $custName = $customer->name;
+            }
+            if ($custMobile === '' && !empty($customer->mobile)) {
+                $custMobile = $customer->mobile;
+            }
+            if ($custEmail === null && !empty($customer->email)) {
+                $custEmail = $customer->email;
+            }
+            if (empty($validated['customer_type']) && !empty($customer->customer_type)) {
+                $custType = $customer->customer_type;
+            }
         }
 
         // Normalize checkboxes and format in custom_fields
@@ -680,49 +680,54 @@ class LeadApiController extends Controller
             ? (int) $validated['created_by']
             : ($user ? $user->id : null);
 
-        $lead = Lead::create([
-            'customer_id'         => $customerId,
-            'customer_name'       => !empty($custName) ? $custName : null,
-            'customer_type'       => $custType,
-            'mobile'              => !empty($custMobile) ? $custMobile : null,
-            'email'               => $custEmail,
-            'branch_id'           => $primaryBranchId,
-            'team_id'             => $primaryTeamId,
-            'lead_title'          => trim((string) $validated['lead_title']),
-            'lead_source_id'      => !empty($validated['lead_source_id']) ? (int) $validated['lead_source_id'] : null,
-            'lead_stage_id'       => !empty($validated['lead_stage_id']) ? (int) $validated['lead_stage_id'] : null,
-            'lead_requirement_id' => !empty($validated['lead_requirement_id']) ? (int) $validated['lead_requirement_id'] : null,
-            'assigned_to'         => $assignedTo,
-            'priority'            => $priority,
-            'expected_amount'     => isset($validated['expected_amount']) && $validated['expected_amount'] !== '' ? $validated['expected_amount'] : null,
-            'description'         => !empty($validated['description']) ? $validated['description'] : null,
-            'next_followup_date'  => $nextFollowupDate,
-            'status'              => $status,
-            'lost_reason_id'      => $lostReasonId,
-            'created_by'          => $createdBy,
-            'custom_fields'       => !empty($processedCustomFields) ? $processedCustomFields : null,
-        ]);
+        try {
+            $lead = Lead::create([
+                'customer_id'         => $customerId,
+                'customer_name'       => !empty($custName) ? $custName : null,
+                'customer_type'       => $custType,
+                'mobile'              => !empty($custMobile) ? $custMobile : null,
+                'email'               => $custEmail,
+                'branch_id'           => $primaryBranchId,
+                'team_id'             => $primaryTeamId,
+                'lead_title'          => trim((string) $validated['lead_title']),
+                'lead_source_id'      => !empty($validated['lead_source_id']) ? (int) $validated['lead_source_id'] : null,
+                'lead_stage_id'       => !empty($validated['lead_stage_id']) ? (int) $validated['lead_stage_id'] : null,
+                'lead_requirement_id' => !empty($validated['lead_requirement_id']) ? (int) $validated['lead_requirement_id'] : null,
+                'assigned_to'         => $assignedTo,
+                'priority'            => $priority,
+                'expected_amount'     => isset($validated['expected_amount']) && $validated['expected_amount'] !== '' ? $validated['expected_amount'] : null,
+                'description'         => !empty($validated['description']) ? $validated['description'] : null,
+                'next_followup_date'  => $nextFollowupDate,
+                'status'              => $status,
+                'lost_reason_id'      => $lostReasonId,
+                'created_by'          => $createdBy,
+                'custom_fields'       => !empty($processedCustomFields) ? $processedCustomFields : null,
+            ]);
 
-        // Sync multiple branches in pivot table
-        if (!empty($branchIds)) {
-            $branchSync = [];
-            foreach ($branchIds as $idx => $bId) {
-                $branchSync[$bId] = ['is_primary' => ($idx === 0)];
+            if (!empty($branchIds)) {
+                $branchSync = [];
+                foreach ($branchIds as $idx => $bId) {
+                    $branchSync[$bId] = ['is_primary' => ($idx === 0)];
+                }
+                $lead->branches()->sync($branchSync);
             }
-            $lead->branches()->sync($branchSync);
-        }
 
-        // Sync multiple teams in pivot table
-        if (!empty($teamIds)) {
-            $teamSync = [];
-            foreach ($teamIds as $idx => $tId) {
-                $teamSync[$tId] = ['is_primary' => ($idx === 0)];
+            if (!empty($teamIds)) {
+                $teamSync = [];
+                foreach ($teamIds as $idx => $tId) {
+                    $teamSync[$tId] = ['is_primary' => ($idx === 0)];
+                }
+                $lead->teams()->sync($teamSync);
             }
-            $lead->teams()->sync($teamSync);
-        }
 
-        // Requirement: sales closed credit request trigger
-        $this->checkAndCreateSalesClosedCreditRequest($lead, $user ? $user->id : null);
+            $this->checkAndCreateSalesClosedCreditRequest($lead, $user ? $user->id : null);
+        } catch (\Throwable $e) {
+            Log::error('Failed to store lead via API: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create lead: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $lead->loadMissing([
             'customer:customer_id,name,mobile,email',
@@ -972,33 +977,15 @@ class LeadApiController extends Controller
             ], 404);
         }
 
-        // 1. Normalize priority if provided
-        $priority = $lead->priority;
-        if ($request->has('priority')) {
-            $rawPriority = strtolower(trim((string) $request->input('priority')));
-            if (in_array($rawPriority, ['low', 'medium', 'high', 'urgent'], true)) {
-                $priority = $rawPriority;
-            }
-        }
-
-        // 2. Normalize status if provided
-        $status = $lead->status;
-        if ($request->has('status')) {
-            $rawStatus = $request->input('status');
-            if (is_string($rawStatus)) {
-                $lowerStatus = strtolower(trim($rawStatus));
-                $status = ($lowerStatus === 'inactive' || $lowerStatus === 'closed' || $lowerStatus === '0') ? 0 : 1;
-            } else {
-                $status = $rawStatus ? 1 : 0;
-            }
-        }
-
-        // 3. Extract and merge custom fields
+        // 1. Extract and merge custom fields & normalize mobile payload
         $existingCustomFields = is_array($lead->custom_fields) ? $lead->custom_fields : [];
         $customFieldsInput = $this->extractCustomFieldsPayload($request);
         $mergedCustomFields = array_merge($existingCustomFields, $customFieldsInput);
+        $payload = $this->normalizeLeadRequestPayload($request, $mergedCustomFields, $lead->priority ?? 'medium', (int) ($lead->status ?? 1));
+        $priority = $payload['priority'];
+        $status = $payload['status'];
 
-        // 4. Build validation rules (using 'sometimes' so partial updates work safely)
+        // 2. Build validation rules (using 'sometimes' so partial updates work safely)
         [$customRules, $customAttributes] = $this->getCustomFieldsRules(true);
 
         $baseRules = [
@@ -1008,7 +995,12 @@ class LeadApiController extends Controller
             'team_id'             => ['sometimes', 'nullable'],
             'team_ids'            => ['sometimes', 'nullable', 'array'],
             'team_ids.*'          => ['integer'],
-            'customer_id'         => ['sometimes', 'required', 'exists:customers,customer_id'],
+            'customer_id'         => ['sometimes', 'nullable', 'exists:customers,customer_id'],
+            'customer_name'       => ['sometimes', 'nullable', 'string', 'max:255'],
+            'name'                => ['sometimes', 'nullable', 'string', 'max:255'],
+            'customer_type'       => ['sometimes', 'nullable', 'in:user,reseller'],
+            'mobile'              => ['sometimes', 'nullable', 'string', 'max:20'],
+            'email'               => ['sometimes', 'nullable', 'email', 'max:255'],
             'lead_title'          => ['sometimes', 'required', 'string', 'max:255'],
             'lead_source_id'      => ['nullable', 'exists:lead_sources,lead_sources_id'],
             'lead_stage_id'       => ['nullable', 'exists:lead_stages,lead_stage_id'],
@@ -1039,15 +1031,6 @@ class LeadApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
-        $payload = $request->all();
-        if ($request->has('priority')) {
-            $payload['priority'] = $priority;
-        }
-        if ($request->has('status')) {
-            $payload['status'] = $status;
-        }
-        $payload['custom_fields'] = $mergedCustomFields;
-
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -1065,54 +1048,56 @@ class LeadApiController extends Controller
         ];
 
         if ($request->has('customer_id')) {
-            $updateData['customer_id'] = (int) $request->input('customer_id');
+            $updateData['customer_id'] = !empty($payload['customer_id']) ? (int) $payload['customer_id'] : null;
         }
-        if ($request->has('lead_title')) {
-            $updateData['lead_title'] = trim((string) $request->input('lead_title'));
+        if (array_key_exists('lead_title', $payload) && ($request->has('lead_title') || $request->has('title'))) {
+            $updateData['lead_title'] = trim((string) $payload['lead_title']);
         }
         if ($request->has('lead_source_id')) {
-            $updateData['lead_source_id'] = $request->filled('lead_source_id') ? (int) $request->input('lead_source_id') : null;
+            $updateData['lead_source_id'] = !empty($payload['lead_source_id']) ? (int) $payload['lead_source_id'] : null;
         }
         if ($request->has('lead_stage_id')) {
-            $updateData['lead_stage_id'] = $request->filled('lead_stage_id') ? (int) $request->input('lead_stage_id') : null;
+            $updateData['lead_stage_id'] = !empty($payload['lead_stage_id']) ? (int) $payload['lead_stage_id'] : null;
         }
         if ($request->has('lead_requirement_id')) {
-            $updateData['lead_requirement_id'] = $request->filled('lead_requirement_id') ? (int) $request->input('lead_requirement_id') : null;
+            $updateData['lead_requirement_id'] = !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null;
         }
         if ($request->has('assigned_to')) {
-            $updateData['assigned_to'] = $request->filled('assigned_to') ? (int) $request->input('assigned_to') : null;
+            $updateData['assigned_to'] = !empty($payload['assigned_to']) ? (int) $payload['assigned_to'] : null;
         }
         if ($request->has('priority')) {
             $updateData['priority'] = $priority;
         }
         if ($request->has('expected_amount')) {
-            $updateData['expected_amount'] = $request->filled('expected_amount') ? $request->input('expected_amount') : null;
+            $updateData['expected_amount'] = isset($payload['expected_amount']) && $payload['expected_amount'] !== '' ? $payload['expected_amount'] : null;
         }
         if ($request->has('description')) {
-            $updateData['description'] = $request->filled('description') ? $request->input('description') : null;
+            $updateData['description'] = !empty($payload['description']) ? $payload['description'] : null;
         }
         if ($request->has('next_followup_date')) {
-            $updateData['next_followup_date'] = $request->filled('next_followup_date') ? $request->input('next_followup_date') : null;
+            $updateData['next_followup_date'] = $this->parseDateYmd($payload['next_followup_date'] ?? null);
         }
         if ($request->has('status')) {
             $updateData['status'] = $status;
         }
         if ($request->has('lost_reason_id')) {
-            $updateData['lost_reason_id'] = $request->filled('lost_reason_id') ? (int) $request->input('lost_reason_id') : null;
+            $updateData['lost_reason_id'] = !empty($payload['lost_reason_id']) ? (int) $payload['lost_reason_id'] : null;
         }
 
         // Update customer fields on lead
         if ($request->has('customer_name') || $request->has('name')) {
-            $updateData['customer_name'] = trim((string) ($request->input('customer_name') ?? $request->input('name')));
+            $rawName = trim((string) ($payload['customer_name'] ?? $payload['name'] ?? ''));
+            $updateData['customer_name'] = $rawName !== '' ? $rawName : null;
         }
         if ($request->has('customer_type')) {
-            $updateData['customer_type'] = in_array(strtolower((string) $request->input('customer_type')), ['reseller'], true) ? 'reseller' : 'user';
+            $updateData['customer_type'] = $payload['customer_type'] ?? 'user';
         }
         if ($request->has('mobile')) {
-            $updateData['mobile'] = trim((string) $request->input('mobile'));
+            $rawMobile = trim((string) ($payload['mobile'] ?? ''));
+            $updateData['mobile'] = $rawMobile !== '' ? $rawMobile : null;
         }
         if ($request->has('email')) {
-            $updateData['email'] = $request->filled('email') ? trim((string) $request->input('email')) : null;
+            $updateData['email'] = !empty($payload['email']) ? trim((string) $payload['email']) : null;
         }
 
         // Stage logic: hide/nullify lost_reason_id & next_followup_date
@@ -1538,6 +1523,60 @@ class LeadApiController extends Controller
                 'sort_order'    => (int) ($cf->sort_order ?? 0),
             ];
         })->values();
+    }
+
+    /**
+     * Normalize mobile app lead payloads using NormalizesApiPayload trait helpers.
+     */
+    private function normalizeLeadRequestPayload(
+        Request $request,
+        array $customFields,
+        string $fallbackPriority = 'medium',
+        int $fallbackStatus = 1
+    ): array {
+        $payload = $request->all();
+
+        if ((!isset($payload['lead_title']) || trim((string) $payload['lead_title']) === '') && !empty($payload['title'])) {
+            $payload['lead_title'] = $payload['title'];
+        }
+
+        $rawPriority = strtolower(trim((string) ($payload['priority'] ?? '')));
+        $payload['priority'] = in_array($rawPriority, ['low', 'medium', 'high', 'urgent'], true)
+            ? $rawPriority
+            : $fallbackPriority;
+
+        $this->normalizeBooleanStatus($payload, 'status', $fallbackStatus);
+        $this->normalizeCaseInsensitiveEnum($payload, 'customer_type', [
+            'user'       => 'user',
+            'customer'   => 'user',
+            'end user'   => 'user',
+            'individual' => 'user',
+            'reseller'   => 'reseller',
+            'partner'    => 'reseller',
+        ]);
+        $this->normalizeNullableFkIds($payload, [
+            'branch_id',
+            'team_id',
+            'customer_id',
+            'lead_source_id',
+            'lead_stage_id',
+            'lead_requirement_id',
+            'assigned_to',
+            'lost_reason_id',
+            'created_by',
+        ]);
+        $this->normalizeNullableIdArrays($payload, ['branch_ids', 'team_ids']);
+        $this->normalizeNullableScalars($payload, ['email', 'mobile', 'customer_name', 'name', 'expected_amount', 'description']);
+        $this->normalizeDateFields($payload, ['next_followup_date']);
+
+        $dateFields = LeadCustomField::where('status', 1)
+            ->where('field_type', 'Date')
+            ->pluck('field_name')
+            ->all();
+        $payload['custom_fields'] = $customFields;
+        $this->normalizeCustomFieldDateValues($payload, $dateFields);
+
+        return $payload;
     }
 }
 

@@ -11,15 +11,18 @@ use App\Models\LeadStage;
 use App\Models\Followup;
 use Carbon\Carbon;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class CustomerApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
     /**
      * Get user options formatted for dropdowns in mobile app (Owner By, Created By, Assign By).
      */
@@ -42,7 +45,10 @@ class CustomerApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'customers.view')) {
+        if (!$this->hasPermission($currentUser, 'customers.view')
+            && !$this->hasPermission($currentUser, 'customers.create')
+            && !$this->hasPermission($currentUser, 'customers.edit')
+        ) {
             return $this->permissionDeniedResponse('Customer module');
         }
 
@@ -166,7 +172,10 @@ class CustomerApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'customers.view')) {
+        if (!$this->hasPermission($currentUser, 'customers.view')
+            && !$this->hasPermission($currentUser, 'customers.create')
+            && !$this->hasPermission($currentUser, 'customers.edit')
+        ) {
             return $this->permissionDeniedResponse('Customer module');
         }
 
@@ -244,8 +253,13 @@ class CustomerApiController extends Controller
                     'assign_by' => null,
                     'lead_requirement_id' => null,
                     'lead_stage_id' => null,
-                    'status' => $currentUser ? $currentUser->status : null,
-
+                    'customer_type' => 'user',
+                    'country' => 'India',
+                    'branch_id' => $branches->first()['id'] ?? null,
+                    'branch_ids' => $branches->isNotEmpty() ? [$branches->first()['id']] : [],
+                    'team_id' => null,
+                    'team_ids' => [],
+                    'status' => 1,
                 ],
             ],
         ]);
@@ -261,7 +275,10 @@ class CustomerApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'customers.view')) {
+        if (!$this->hasPermission($currentUser, 'customers.view')
+            && !$this->hasPermission($currentUser, 'customers.create')
+            && !$this->hasPermission($currentUser, 'customers.edit')
+        ) {
             return $this->permissionDeniedResponse('Customer module');
         }
 
@@ -334,18 +351,10 @@ class CustomerApiController extends Controller
             }
         }
 
-        // If an existing soft-deleted customer holds this mobile number, free it first
-        if ($request->filled('mobile')) {
-            $trashed = Customer::onlyTrashed()->where('mobile', trim((string)$request->input('mobile')))->first();
-            if ($trashed) {
-                $suffix = '_d' . $trashed->customer_id;
-                $maxLen = 20 - strlen($suffix);
-                $trashed->mobile = substr($trashed->mobile, 0, $maxLen) . $suffix;
-                $trashed->saveQuietly();
-            }
-        }
+        // 4. Normalize payload before validation (FKs, ID arrays, Date custom fields, nullable strings)
+        $payload = $this->normalizeCustomerPayload($request, $customFieldsInput, $allConfiguredFields, $customerType, $status);
 
-        // 4. Build Validation Rules
+        // 5. Build Validation Rules
         $rules = [
             'branch_id' => ['nullable'],
             'branch_ids' => ['nullable', 'array'],
@@ -413,12 +422,6 @@ class CustomerApiController extends Controller
             $attributes[$key] = $cf->field_label;
         }
 
-        // Merge normalized custom_fields into request payload for validation
-        $payload = $request->all();
-        $payload['customer_type'] = $customerType;
-        $payload['status'] = $status;
-        $payload['custom_fields'] = $customFieldsInput;
-
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -429,15 +432,16 @@ class CustomerApiController extends Controller
             ], 422);
         }
 
+        $customFieldsInput = $payload['custom_fields'];
         $user = $request->user() ?? Auth::user() ?? auth('sanctum')->user();
-        $creatorId = $request->filled('created_by') ? (int) $request->input('created_by') : ($user ? $user->id : 1);
-        $ownerId = $request->filled('owner_by') ? (int) $request->input('owner_by') :  null;
-        $assignId = $request->filled('assign_by') ? (int) $request->input('assign_by') : null;
+        $creatorId = !empty($payload['created_by']) ? (int) $payload['created_by'] : ($user ? $user->id : null);
+        $ownerId = !empty($payload['owner_by']) ? (int) $payload['owner_by'] : null;
+        $assignId = !empty($payload['assign_by']) ? (int) $payload['assign_by'] : null;
 
         // Process multiple branches and teams safely against existing DB rows
         $resolvedOrg = User::resolveValidBranchesAndTeams(
-            $request->input('branch_ids', $request->input('branch_id')),
-            $request->input('team_ids', $request->input('team_id')),
+            $payload['branch_ids'] ?? ($payload['branch_id'] ?? null),
+            $payload['team_ids'] ?? ($payload['team_id'] ?? null),
             $user
         );
         $branchIds = $resolvedOrg['branch_ids'];
@@ -446,49 +450,60 @@ class CustomerApiController extends Controller
         $primaryTeamId = $resolvedOrg['primary_team_id'];
 
         try {
-            $customer = Customer::create([
-                'customer_type' => $customerType,
-                'name' => trim((string) $request->input('name')),
-                'company_name' => $request->filled('company_name') ? trim((string) $request->input('company_name')) : null,
-                'mobile' => trim((string) $request->input('mobile')),
-                'email' => $request->filled('email') ? trim((string) $request->input('email')) : null,
-                'alternate_mobile' => $request->filled('alternate_mobile') ? trim((string) $request->input('alternate_mobile')) : null,
-                'address' => $request->input('address'),
-                'city' => $request->input('city'),
-                'state' => $request->input('state'),
-                'country' => $request->input('country', 'India'),
-                'pincode' => $request->input('pincode'),
-                'branch_id' => $primaryBranchId,
-                'team_id' => $primaryTeamId,
-                'owner_by' => $ownerId,
-                'assign_by' => $assignId,
-                'created_by' => $creatorId,
-                'lead_requirement_id' => $request->filled('lead_requirement_id') ? (int) $request->input('lead_requirement_id') : null,
-                'lead_stage_id' => $request->filled('lead_stage_id') ? (int) $request->input('lead_stage_id') : null,
-                'status' => $status,
-                'custom_fields' => !empty($customFieldsInput) ? $customFieldsInput : null,
-            ]);
-
-            // Sync multiple branches in pivot table
-            if (!empty($branchIds)) {
-                $branchSync = [];
-                foreach ($branchIds as $idx => $bId) {
-                    $branchSync[$bId] = ['is_primary' => ($idx === 0)];
+            $customer = DB::transaction(function () use ($payload, $customerType, $primaryBranchId, $primaryTeamId, $ownerId, $assignId, $creatorId, $status, $customFieldsInput, $branchIds, $teamIds) {
+                // Free soft-deleted customer mobile only after validation succeeds
+                $mobile = trim((string) $payload['mobile']);
+                $trashed = Customer::onlyTrashed()->where('mobile', $mobile)->first();
+                if ($trashed) {
+                    $suffix = '_d' . $trashed->customer_id;
+                    $maxLen = 20 - strlen($suffix);
+                    $trashed->mobile = substr($trashed->mobile, 0, $maxLen) . $suffix;
+                    $trashed->saveQuietly();
                 }
-                $customer->branches()->sync($branchSync);
-            }
 
-            // Sync multiple teams in pivot table
-            if (!empty($teamIds)) {
-                $teamSync = [];
-                foreach ($teamIds as $idx => $tId) {
-                    $teamSync[$tId] = ['is_primary' => ($idx === 0)];
+                $customer = Customer::create([
+                    'customer_type' => $customerType,
+                    'name' => trim((string) $payload['name']),
+                    'company_name' => $payload['company_name'] ?? null,
+                    'mobile' => $mobile,
+                    'email' => $payload['email'] ?? null,
+                    'alternate_mobile' => $payload['alternate_mobile'] ?? null,
+                    'address' => $payload['address'] ?? null,
+                    'city' => $payload['city'] ?? null,
+                    'state' => $payload['state'] ?? null,
+                    'country' => $payload['country'] ?? 'India',
+                    'pincode' => $payload['pincode'] ?? null,
+                    'branch_id' => $primaryBranchId,
+                    'team_id' => $primaryTeamId,
+                    'owner_by' => $ownerId,
+                    'assign_by' => $assignId,
+                    'created_by' => $creatorId,
+                    'lead_requirement_id' => !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null,
+                    'lead_stage_id' => !empty($payload['lead_stage_id']) ? (int) $payload['lead_stage_id'] : null,
+                    'status' => $status,
+                    'custom_fields' => !empty($customFieldsInput) ? $customFieldsInput : null,
+                ]);
+
+                if (!empty($branchIds)) {
+                    $branchSync = [];
+                    foreach ($branchIds as $idx => $bId) {
+                        $branchSync[$bId] = ['is_primary' => ($idx === 0)];
+                    }
+                    $customer->branches()->sync($branchSync);
                 }
-                $customer->teams()->sync($teamSync);
-            }
+
+                if (!empty($teamIds)) {
+                    $teamSync = [];
+                    foreach ($teamIds as $idx => $tId) {
+                        $teamSync[$tId] = ['is_primary' => ($idx === 0)];
+                    }
+                    $customer->teams()->sync($teamSync);
+                }
+
+                return $customer;
+            });
         } catch (QueryException $e) {
-            // Handle duplicate entry gracefully (MySQL 1062)
-            if ($e->errorInfo[1] == 1062 || str_contains($e->getMessage(), 'Duplicate entry')) {
+            if (($e->errorInfo[1] ?? null) == 1062 || str_contains($e->getMessage(), 'Duplicate entry')) {
                 return response()->json([
                     'status' => false,
                     'message' => 'The mobile number has already been taken.',
@@ -497,7 +512,17 @@ class CustomerApiController extends Controller
                     ],
                 ], 422);
             }
-            throw $e;
+            Log::error('Customer API store error: ' . $e->getMessage());
+            return response()->json([
+                'status' => false,
+                'message' => 'Failed to create customer: ' . $e->getMessage(),
+            ], 500);
+        } catch (\Throwable $e) {
+            Log::error('Customer API store unexpected error: ' . $e->getMessage());
+            return response()->json([
+                'status' => false,
+                'message' => 'Failed to create customer: ' . $e->getMessage(),
+            ], 500);
         }
 
         // Sync Followup Date to Followup module
@@ -535,7 +560,7 @@ class CustomerApiController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'Customer created successfully.',
-            'data' => $customer,
+            'data' => $customerData,
         ], 201);
     }
 
@@ -981,21 +1006,10 @@ class CustomerApiController extends Controller
             }
         }
 
-        // If an existing soft-deleted customer holds this mobile number, free it first
-        if ($request->filled('mobile')) {
-            $trashed = Customer::onlyTrashed()
-                ->where('mobile', trim((string)$request->input('mobile')))
-                ->where('customer_id', '!=', $customer->customer_id)
-                ->first();
-            if ($trashed) {
-                $suffix = '_d' . $trashed->customer_id;
-                $maxLen = 20 - strlen($suffix);
-                $trashed->mobile = substr($trashed->mobile, 0, $maxLen) . $suffix;
-                $trashed->saveQuietly();
-            }
-        }
+        // 4. Normalize payload before validation
+        $payload = $this->normalizeCustomerPayload($request, $mergedCustomFields, $allConfiguredFields, $customerType, $status);
 
-        // 4. Build Validation Rules
+        // 5. Build Validation Rules
         $rules = [
             'branch_id' => ['sometimes', 'nullable'],
             'branch_ids' => ['sometimes', 'nullable', 'array'],
@@ -1037,12 +1051,15 @@ class CustomerApiController extends Controller
             'lead_stage_id' => 'Lead Stage',
         ];
 
+        $mergedCustomFields = $payload['custom_fields'];
+
         foreach ($allConfiguredFields as $cf) {
             $key = 'custom_fields.' . $cf->field_name;
             $fieldRules = [];
 
             $isReq = in_array(strtolower((string) $cf->is_required), ['yes', '1', 'true'], true);
-            if ($isReq && !isset($mergedCustomFields[$cf->field_name])) {
+            $curVal = $mergedCustomFields[$cf->field_name] ?? null;
+            if ($isReq && ($curVal === null || trim((string) $curVal) === '')) {
                 $fieldRules[] = 'required';
             } else {
                 $fieldRules[] = 'nullable';
@@ -1068,11 +1085,6 @@ class CustomerApiController extends Controller
             $attributes[$key] = $cf->field_label;
         }
 
-        $payload = $request->all();
-        $payload['customer_type'] = $customerType;
-        $payload['status'] = $status;
-        $payload['custom_fields'] = $mergedCustomFields;
-
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -1089,94 +1101,115 @@ class CustomerApiController extends Controller
             'custom_fields' => !empty($mergedCustomFields) ? $mergedCustomFields : null,
         ];
 
-        if ($request->has('name')) {
-            $updateData['name'] = trim((string) $request->input('name'));
+        if ($request->has('name') && !empty($payload['name'])) {
+            $updateData['name'] = trim((string) $payload['name']);
         }
         if ($request->has('company_name')) {
-            $updateData['company_name'] = $request->filled('company_name') ? trim((string) $request->input('company_name')) : null;
+            $updateData['company_name'] = $payload['company_name'] ?? null;
         }
-        if ($request->has('mobile')) {
-            $updateData['mobile'] = trim((string) $request->input('mobile'));
+        if ($request->has('mobile') && !empty($payload['mobile'])) {
+            $updateData['mobile'] = trim((string) $payload['mobile']);
         }
         if ($request->has('email')) {
-            $updateData['email'] = $request->filled('email') ? trim((string) $request->input('email')) : null;
+            $updateData['email'] = $payload['email'] ?? null;
         }
         if ($request->has('alternate_mobile')) {
-            $updateData['alternate_mobile'] = $request->filled('alternate_mobile') ? trim((string) $request->input('alternate_mobile')) : null;
+            $updateData['alternate_mobile'] = $payload['alternate_mobile'] ?? null;
         }
         if ($request->has('address')) {
-            $updateData['address'] = $request->input('address');
+            $updateData['address'] = $payload['address'] ?? null;
         }
         if ($request->has('city')) {
-            $updateData['city'] = $request->input('city');
+            $updateData['city'] = $payload['city'] ?? null;
         }
         if ($request->has('state')) {
-            $updateData['state'] = $request->input('state');
+            $updateData['state'] = $payload['state'] ?? null;
         }
         if ($request->has('country')) {
-            $updateData['country'] = $request->input('country');
+            $updateData['country'] = $payload['country'] ?? null;
         }
         if ($request->has('pincode')) {
-            $updateData['pincode'] = $request->input('pincode');
+            $updateData['pincode'] = $payload['pincode'] ?? null;
         }
         if ($request->has('owner_by')) {
-            $updateData['owner_by'] = $request->input('owner_by');
+            $updateData['owner_by'] = !empty($payload['owner_by']) ? (int) $payload['owner_by'] : null;
         }
         if ($request->has('assign_by')) {
-            $updateData['assign_by'] = $request->input('assign_by');
+            $updateData['assign_by'] = !empty($payload['assign_by']) ? (int) $payload['assign_by'] : null;
         }
         if ($request->has('created_by')) {
-            $updateData['created_by'] = $request->input('created_by');
+            $updateData['created_by'] = !empty($payload['created_by']) ? (int) $payload['created_by'] : $customer->created_by;
         }
         if ($request->has('lead_requirement_id')) {
-            $updateData['lead_requirement_id'] = $request->filled('lead_requirement_id') ? (int) $request->input('lead_requirement_id') : null;
+            $updateData['lead_requirement_id'] = !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null;
         }
         if ($request->has('lead_stage_id')) {
-            $updateData['lead_stage_id'] = $request->filled('lead_stage_id') ? (int) $request->input('lead_stage_id') : null;
+            $updateData['lead_stage_id'] = !empty($payload['lead_stage_id']) ? (int) $payload['lead_stage_id'] : null;
         }
 
+        $branchIdsToSync = null;
         if ($request->has('branch_ids') || $request->has('branch_id')) {
             $resolvedB = User::resolveValidBranchesAndTeams(
-                $request->input('branch_ids', $request->input('branch_id')),
+                $payload['branch_ids'] ?? ($payload['branch_id'] ?? null),
                 null
             );
-            $branchIds = $resolvedB['branch_ids'];
+            $branchIdsToSync = $resolvedB['branch_ids'];
             $updateData['branch_id'] = $resolvedB['primary_branch_id'];
-
-            if (!empty($branchIds)) {
-                $branchSync = [];
-                foreach ($branchIds as $idx => $bId) {
-                    $branchSync[$bId] = ['is_primary' => ($idx === 0)];
-                }
-                $customer->branches()->sync($branchSync);
-            } else {
-                $customer->branches()->detach();
-            }
         }
 
+        $teamIdsToSync = null;
         if ($request->has('team_ids') || $request->has('team_id')) {
             $resolvedT = User::resolveValidBranchesAndTeams(
                 null,
-                $request->input('team_ids', $request->input('team_id'))
+                $payload['team_ids'] ?? ($payload['team_id'] ?? null)
             );
-            $teamIds = $resolvedT['team_ids'];
+            $teamIdsToSync = $resolvedT['team_ids'];
             $updateData['team_id'] = $resolvedT['primary_team_id'];
-
-            if (!empty($teamIds)) {
-                $teamSync = [];
-                foreach ($teamIds as $idx => $tId) {
-                    $teamSync[$tId] = ['is_primary' => ($idx === 0)];
-                }
-                $customer->teams()->sync($teamSync);
-            } else {
-                $customer->teams()->detach();
-            }
         }
 
         try {
-            $customer->update($updateData);
+            DB::transaction(function () use ($request, $customer, $updateData, $branchIdsToSync, $teamIdsToSync, $payload) {
+                if ($request->has('mobile') && !empty($payload['mobile'])) {
+                    $trashed = Customer::onlyTrashed()
+                        ->where('mobile', trim((string) $payload['mobile']))
+                        ->where('customer_id', '!=', $customer->customer_id)
+                        ->first();
+                    if ($trashed) {
+                        $suffix = '_d' . $trashed->customer_id;
+                        $maxLen = 20 - strlen($suffix);
+                        $trashed->mobile = substr($trashed->mobile, 0, $maxLen) . $suffix;
+                        $trashed->saveQuietly();
+                    }
+                }
+
+                $customer->update($updateData);
+
+                if ($branchIdsToSync !== null) {
+                    if (!empty($branchIdsToSync)) {
+                        $branchSync = [];
+                        foreach ($branchIdsToSync as $idx => $bId) {
+                            $branchSync[$bId] = ['is_primary' => ($idx === 0)];
+                        }
+                        $customer->branches()->sync($branchSync);
+                    } else {
+                        $customer->branches()->detach();
+                    }
+                }
+
+                if ($teamIdsToSync !== null) {
+                    if (!empty($teamIdsToSync)) {
+                        $teamSync = [];
+                        foreach ($teamIdsToSync as $idx => $tId) {
+                            $teamSync[$tId] = ['is_primary' => ($idx === 0)];
+                        }
+                        $customer->teams()->sync($teamSync);
+                    } else {
+                        $customer->teams()->detach();
+                    }
+                }
+            });
         } catch (QueryException $e) {
-            if ($e->errorInfo[1] == 1062 || str_contains($e->getMessage(), 'Duplicate entry')) {
+            if (($e->errorInfo[1] ?? null) == 1062 || str_contains($e->getMessage(), 'Duplicate entry')) {
                 return response()->json([
                     'status' => false,
                     'message' => 'The mobile number has already been taken.',
@@ -1185,7 +1218,17 @@ class CustomerApiController extends Controller
                     ],
                 ], 422);
             }
-            throw $e;
+            Log::error('Customer API update error: ' . $e->getMessage());
+            return response()->json([
+                'status' => false,
+                'message' => 'Failed to update customer: ' . $e->getMessage(),
+            ], 500);
+        } catch (\Throwable $e) {
+            Log::error('Customer API update unexpected error: ' . $e->getMessage());
+            return response()->json([
+                'status' => false,
+                'message' => 'Failed to update customer: ' . $e->getMessage(),
+            ], 500);
         }
 
         $followupDate = $mergedCustomFields['followup_date'] ?? $request->input('followup_date');
@@ -1236,40 +1279,46 @@ class CustomerApiController extends Controller
         }
 
         try {
-            $parsedDate = Carbon::parse($followupDate)->format('Y-m-d H:i:s');
-        } catch (\Exception $e) {
-            return;
-        }
+            $parsedDate = $this->parseDateTimeYmdHis($followupDate);
+            if (!$parsedDate) {
+                return;
+            }
 
-        $followup = Followup::where('customer_id', $customer->customer_id)
-            ->where('followup_status', 'Pending')
-            ->latest('followups_id')
-            ->first();
+            $followup = Followup::where('customer_id', $customer->customer_id)
+                ->where('followup_status', 'Pending')
+                ->latest('followups_id')
+                ->first();
 
-        if ($followup) {
-            $followup->update([
-                'next_followup_date' => $parsedDate,
-                'forward_to'         => $customer->assign_by ?? $customer->owner_by ?? $followup->forward_to,
-            ]);
-        } else {
-            $user = request()->user() ?? Auth::user() ?? auth('sanctum')->user();
-            Followup::create([
-                'customer_id'        => $customer->customer_id,
-                'lead_id'            => $customer->latestLead?->lead_id,
-                'followup_type'      => 'Call',
-                'duration'           => '5 minutes',
-                'remarks'            => 'Follow-up for customer ' . $customer->name,
-                'next_followup_date' => $parsedDate,
-                'followup_status'    => 'Pending',
-                'forward_to'         => $customer->assign_by ?? $customer->owner_by,
-                'created_by'         => $user ? $user->id : $customer->created_by,
-            ]);
-        }
+            if ($followup) {
+                $followup->update([
+                    'next_followup_date' => $parsedDate,
+                    'forward_to'         => $customer->assign_by ?? $customer->owner_by ?? $followup->forward_to,
+                ]);
+            } else {
+                $user = request()->user() ?? Auth::user() ?? auth('sanctum')->user();
+                Followup::create([
+                    'customer_id'        => $customer->customer_id,
+                    'lead_id'            => $customer->latestLead?->lead_id,
+                    'followup_type'      => 'Call',
+                    'duration'           => '5 minutes',
+                    'remarks'            => 'Follow-up for customer ' . $customer->name,
+                    'next_followup_date' => $parsedDate,
+                    'followup_status'    => 'Pending',
+                    'forward_to'         => $customer->assign_by ?? $customer->owner_by,
+                    'created_by'         => $user ? $user->id : $customer->created_by,
+                ]);
+            }
 
-        if ($customer->latestLead) {
-            $customer->latestLead->update([
-                'next_followup_date' => Carbon::parse($followupDate)->format('Y-m-d')
-            ]);
+            if ($customer->latestLead) {
+                $leadDate = $this->parseDateYmd($followupDate);
+                if ($leadDate) {
+                    $customer->latestLead->update([
+                        'next_followup_date' => $leadDate,
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('syncFollowupDate failed in CustomerApiController: ' . $e->getMessage());
         }
     }
 
@@ -1347,17 +1396,61 @@ class CustomerApiController extends Controller
     }
 
     /**
-     * Find customer with staff data access scope or global fallback.
+     * Normalize customer payload for mobile app store/update.
+     */
+    private function normalizeCustomerPayload(
+        Request $request,
+        array $customFields,
+        $allConfiguredFields,
+        string $customerType,
+        int $status
+    ): array {
+        $payload = $request->all();
+        $payload['customer_type'] = $customerType;
+        $payload['status'] = $status;
+        $payload['custom_fields'] = $customFields;
+
+        $this->normalizeNullableFkIds($payload, [
+            'branch_id',
+            'team_id',
+            'owner_by',
+            'assign_by',
+            'created_by',
+            'lead_requirement_id',
+            'lead_stage_id',
+        ]);
+        $this->normalizeNullableIdArrays($payload, ['branch_ids', 'team_ids']);
+        $this->normalizeNullableScalars($payload, [
+            'company_name',
+            'email',
+            'alternate_mobile',
+            'address',
+            'city',
+            'state',
+            'country',
+            'pincode',
+            'remarks',
+        ]);
+
+        $dateFields = $allConfiguredFields
+            ->filter(fn ($cf) => $cf->field_type === 'Date')
+            ->pluck('field_name')
+            ->all();
+        $this->normalizeCustomFieldDateValues($payload, $dateFields);
+
+        return $payload;
+    }
+
+    /**
+     * Find customer within the authenticated user's access scope.
      */
     private function findCustomer($id)
     {
-        $user = Auth::user();
-        if ($user) {
-            $cust = Customer::forUser($user)->find($id);
-            if ($cust) {
-                return $cust;
-            }
+        $user = request()->user() ?? Auth::user() ?? auth('sanctum')->user();
+        if (!$user) {
+            return null;
         }
-        return Customer::find($id);
+
+        return Customer::forUser($user)->find($id);
     }
 }

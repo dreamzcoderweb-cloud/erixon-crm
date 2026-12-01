@@ -4,13 +4,32 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\PendingWork;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class PendingWorkApiController extends Controller
 {
+    use NormalizesApiPayload;
+
+    private const STATUS_LABEL_MAP = [
+        '0'          => PendingWork::STATUS_PENDING,
+        'pending'    => PendingWork::STATUS_PENDING,
+        'open'       => PendingWork::STATUS_PENDING,
+        '1'          => PendingWork::STATUS_PROCESS,
+        'process'    => PendingWork::STATUS_PROCESS,
+        'in process' => PendingWork::STATUS_PROCESS,
+        'in_process' => PendingWork::STATUS_PROCESS,
+        'progress'   => PendingWork::STATUS_PROCESS,
+        '2'          => PendingWork::STATUS_FINISHED,
+        'finished'   => PendingWork::STATUS_FINISHED,
+        'completed'  => PendingWork::STATUS_FINISHED,
+        'done'       => PendingWork::STATUS_FINISHED,
+    ];
+
     /**
      * List pending works for the authenticated staff.
      * GET /api/v1/pending-works
@@ -22,29 +41,32 @@ class PendingWorkApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $query = PendingWork::forUser($user)->with('user:id,name,email,mobile_number,designation ');
+        $query = PendingWork::forUser($user)->with('user:id,name,email,mobile_number,designation');
 
         // Allow Admin to filter by specific staff user_id
-        if ($request->filled('staff_id') && ($user->isAdmin() || $user->isSuperAdmin())) {
-            $query->where('user_id', $request->input('staff_id'));
+        $staffId = $this->positiveIntFilter($request, 'staff_id');
+        if ($staffId && ($user->isAdmin() || $user->isSuperAdmin())) {
+            $query->where('user_id', $staffId);
         }
 
         // Date filter
-        if ($request->filled('date')) {
-            $query->whereDate('date', $request->input('date'));
+        if ($date = $this->parseDateYmd($request->input('date'))) {
+            $query->whereDate('date', $date);
         }
-
-        if ($request->filled('from_date')) {
-            $query->whereDate('date', '>=', $request->input('from_date'));
+        if ($fromDate = $this->parseDateYmd($request->input('from_date'))) {
+            $query->whereDate('date', '>=', $fromDate);
         }
-
-        if ($request->filled('to_date')) {
-            $query->whereDate('date', '<=', $request->input('to_date'));
+        if ($toDate = $this->parseDateYmd($request->input('to_date'))) {
+            $query->whereDate('date', '<=', $toDate);
         }
 
         // Status filter (0 = Pending, 1 = Process, 2 = Finished)
         if ($request->filled('status')) {
-            $query->where('status', (int) $request->input('status'));
+            $statusPayload = ['status' => $request->input('status')];
+            $this->normalizeCaseInsensitiveEnum($statusPayload, 'status', self::STATUS_LABEL_MAP);
+            if ($statusPayload['status'] !== null && is_numeric($statusPayload['status'])) {
+                $query->where('status', (int) $statusPayload['status']);
+            }
         }
 
         $list = $query->orderBy('date', 'desc')->orderBy('pending_id', 'desc')->get();
@@ -67,7 +89,12 @@ class PendingWorkApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableScalars($payload, ['notes']);
+        $this->normalizeDateFields($payload, ['date']);
+        $this->normalizeCaseInsensitiveEnum($payload, 'status', self::STATUS_LABEL_MAP);
+
+        $validator = Validator::make($payload, [
             'notes'  => ['required', 'string'],
             'date'   => ['nullable', 'date'],
             'status' => ['nullable', 'integer', 'in:0,1,2'],
@@ -76,23 +103,33 @@ class PendingWorkApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
-        $date = $request->filled('date')
-            ? Carbon::parse($request->input('date'))->toDateString()
+        $date = !empty($payload['date'])
+            ? ($this->parseDateYmd($payload['date']) ?? Carbon::today()->toDateString())
             : Carbon::today()->toDateString();
 
-        $status = $request->filled('status') ? (int) $request->input('status') : PendingWork::STATUS_PENDING;
+        $status = (array_key_exists('status', $payload) && $payload['status'] !== null)
+            ? (int) $payload['status']
+            : PendingWork::STATUS_PENDING;
 
-        $pendingWork = PendingWork::create([
-            'user_id' => $user->id,
-            'date'    => $date,
-            'notes'   => $request->input('notes'),
-            'status'  => $status,
-        ]);
+        try {
+            $pendingWork = PendingWork::create([
+                'user_id' => $user->id,
+                'date'    => $date,
+                'notes'   => $payload['notes'],
+                'status'  => $status,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('PendingWork API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create pending work: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $pendingWork->load('user:id,name,email,mobile_number');
 
@@ -141,7 +178,12 @@ class PendingWorkApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Pending work not found.'], 404);
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableScalars($payload, ['notes']);
+        $this->normalizeDateFields($payload, ['date']);
+        $this->normalizeCaseInsensitiveEnum($payload, 'status', self::STATUS_LABEL_MAP);
+
+        $validator = Validator::make($payload, [
             'notes'  => ['nullable', 'string'],
             'date'   => ['nullable', 'date'],
             'status' => ['nullable', 'integer', 'in:0,1,2'],
@@ -150,22 +192,30 @@ class PendingWorkApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
-        if ($request->filled('notes')) {
-            $item->notes = $request->input('notes');
+        if (array_key_exists('notes', $payload) && $payload['notes'] !== null) {
+            $item->notes = $payload['notes'];
         }
-        if ($request->filled('date')) {
-            $item->date = Carbon::parse($request->input('date'))->toDateString();
+        if (!empty($payload['date'])) {
+            $item->date = $this->parseDateYmd($payload['date']) ?? $item->date;
         }
-        if ($request->has('status') && $request->input('status') !== null && $request->input('status') !== '') {
-            $item->status = (int) $request->input('status');
+        if (array_key_exists('status', $payload) && $payload['status'] !== null) {
+            $item->status = (int) $payload['status'];
         }
 
-        $item->save();
+        try {
+            $item->save();
+        } catch (\Throwable $e) {
+            Log::error('PendingWork API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update pending work: ' . $e->getMessage(),
+            ], 500);
+        }
         $item->load('user:id,name,email,mobile_number');
 
         return response()->json([
@@ -191,20 +241,31 @@ class PendingWorkApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Pending work not found.'], 404);
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeCaseInsensitiveEnum($payload, 'status', self::STATUS_LABEL_MAP);
+
+        $validator = Validator::make($payload, [
             'status' => ['required', 'integer', 'in:0,1,2'],
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
-        $item->status = (int) $request->input('status');
-        $item->save();
+        try {
+            $item->status = (int) $payload['status'];
+            $item->save();
+        } catch (\Throwable $e) {
+            Log::error('PendingWork API changeStatus error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update pending work status: ' . $e->getMessage(),
+            ], 500);
+        }
         $item->load('user:id,name,email,mobile_number');
 
         return response()->json([

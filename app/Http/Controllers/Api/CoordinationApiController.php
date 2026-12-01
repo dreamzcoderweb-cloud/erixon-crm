@@ -10,16 +10,18 @@ use App\Notifications\CoordinationCreatedNotification;
 use App\Notifications\CoordinationAssignedNotification;
 use App\Notifications\CoordinationJoinedNotification;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class CoordinationApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Get form metadata for Coordination (staff options, current user).
@@ -121,31 +123,30 @@ class CoordinationApiController extends Controller
 
         // Date filters (matching web CoordinationController)
         $filterType = $request->input('filter_type');
-        $date       = $request->input('date');
-        $month      = $request->input('month');
-        $startDate  = $request->input('start_date') ?? $request->input('from_date');
-        $endDate    = $request->input('end_date') ?? $request->input('to_date');
+        $date       = $this->parseDateYmd($request->input('date'));
+        $monthMeta  = $this->parseMonthFilter($request->input('month'));
+        $startDate  = $this->parseDateYmd($request->input('start_date') ?? $request->input('from_date'));
+        $endDate    = $this->parseDateYmd($request->input('end_date') ?? $request->input('to_date'));
 
-        if ($filterType === 'daily' && !empty($date)) {
+        if ($filterType === 'daily' && $date) {
             $query->whereDate('created_at', $date);
         } elseif ($filterType === 'weekly') {
-            $refDate = !empty($startDate) ? Carbon::parse($startDate) : Carbon::today();
+            $refDate = $startDate ? ($this->parseCarbonFlexible($startDate) ?? Carbon::today()) : Carbon::today();
             $query->whereBetween('created_at', [
                 $refDate->copy()->startOfWeek(),
                 $refDate->copy()->endOfWeek(),
             ]);
-        } elseif ($filterType === 'monthly' && !empty($month)) {
-            [$year, $selectedMonth] = array_pad(explode('-', $month), 2, null);
-            $query->whereYear('created_at', $year ?: date('Y'))
-                  ->whereMonth('created_at', $selectedMonth ?: date('m'));
-        } elseif ($filterType === 'custom' || (!empty($startDate) && !empty($endDate))) {
-            if (!empty($startDate)) {
+        } elseif ($filterType === 'monthly' && $monthMeta) {
+            $query->whereYear('created_at', $monthMeta['year'])
+                  ->whereMonth('created_at', $monthMeta['month']);
+        } elseif ($filterType === 'custom' || ($startDate && $endDate)) {
+            if ($startDate) {
                 $query->whereDate('created_at', '>=', $startDate);
             }
-            if (!empty($endDate)) {
+            if ($endDate) {
                 $query->whereDate('created_at', '<=', $endDate);
             }
-        } elseif (!empty($date)) {
+        } elseif ($date) {
             $query->whereDate('created_at', $date);
         }
 
@@ -206,18 +207,22 @@ class CoordinationApiController extends Controller
             return $this->permissionDeniedResponse('create Coordination');
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['staff_id']);
+        $this->normalizeNullableIdArrays($payload, ['joining_staff_ids']);
+
+        $validator = Validator::make($payload, [
             'title'               => ['required', 'string', 'max:255'],
             'staff_id'            => ['nullable', 'exists:users,id'],
             'link'                => ['required', 'string', 'max:2048'],
             'joining_staff_ids'   => ['nullable', 'array'],
-            'joining_staff_ids.*' => ['exists:users,id'],
+            'joining_staff_ids.*' => ['integer', 'exists:users,id'],
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
@@ -225,24 +230,35 @@ class CoordinationApiController extends Controller
         $validated = $validator->validated();
         $targetStaffId = !empty($validated['staff_id']) ? (int) $validated['staff_id'] : (int) $currentUser->id;
 
-        $coordination = Coordination::create([
-            'title'      => $validated['title'],
-            'staff_id'   => $targetStaffId,
-            'link'       => $validated['link'],
-            'created_by' => $currentUser->id,
-        ]);
-
-        // Auto-include staff_id and creator in joining staff
         $joiningIds = $validated['joining_staff_ids'] ?? [];
         $joiningIds[] = $targetStaffId;
         $joiningIds[] = (int) $currentUser->id;
         $joiningIds = array_values(array_unique(array_filter(array_map('intval', $joiningIds))));
 
-        $syncData = [];
-        foreach ($joiningIds as $uid) {
-            $syncData[$uid] = ['status' => 'Pending'];
+        try {
+            $coordination = DB::transaction(function () use ($validated, $targetStaffId, $currentUser, $joiningIds) {
+                $coordination = Coordination::create([
+                    'title'      => trim((string) $validated['title']),
+                    'staff_id'   => $targetStaffId,
+                    'link'       => trim((string) $validated['link']),
+                    'created_by' => $currentUser->id,
+                ]);
+
+                $syncData = [];
+                foreach ($joiningIds as $uid) {
+                    $syncData[$uid] = ['status' => 'Pending'];
+                }
+                $coordination->joiningStaff()->sync($syncData);
+
+                return $coordination;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Coordination API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create coordination: ' . $e->getMessage(),
+            ], 500);
         }
-        $coordination->joiningStaff()->sync($syncData);
 
         $coordination->load(['staff:id,name,email,profile_image', 'creator:id,name,email', 'joiningStaff:id,name,email,profile_image']);
 
@@ -318,32 +334,33 @@ class CoordinationApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Coordination record not found.'], 404);
         }
 
-        $validator = Validator::make($request->all(), [
-            'title'               => ['required', 'string', 'max:255'],
-            'staff_id'            => ['required', 'exists:users,id'],
-            'link'                => ['required', 'string', 'max:2048'],
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['staff_id']);
+        $this->normalizeNullableIdArrays($payload, ['joining_staff_ids']);
+
+        $validator = Validator::make($payload, [
+            'title'               => ['sometimes', 'required', 'string', 'max:255'],
+            'staff_id'            => ['nullable', 'exists:users,id'],
+            'link'                => ['sometimes', 'required', 'string', 'max:2048'],
             'joining_staff_ids'   => ['nullable', 'array'],
-            'joining_staff_ids.*' => ['exists:users,id'],
+            'joining_staff_ids.*' => ['integer', 'exists:users,id'],
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
         $validated = $validator->validated();
+        $targetStaffId = !empty($validated['staff_id']) ? (int) $validated['staff_id'] : ($coordination->staff_id ?? $currentUser->id);
 
-        $coordination->update([
-            'title'    => $validated['title'],
-            'staff_id' => $validated['staff_id'],
-            'link'     => $validated['link'],
-        ]);
-
-        $joiningIds = $validated['joining_staff_ids'] ?? [];
-        $joiningIds[] = (int) $validated['staff_id'];
+        $joiningIds = array_key_exists('joining_staff_ids', $validated)
+            ? ($validated['joining_staff_ids'] ?? [])
+            : $coordination->joiningStaff()->pluck('users.id')->all();
+        $joiningIds[] = (int) $targetStaffId;
         if (!empty($coordination->created_by)) {
             $joiningIds[] = (int) $coordination->created_by;
         }
@@ -371,7 +388,23 @@ class CoordinationApiController extends Controller
                 ];
             }
         }
-        $coordination->joiningStaff()->sync($syncData);
+
+        try {
+            DB::transaction(function () use ($coordination, $validated, $targetStaffId, $syncData) {
+                $coordination->update([
+                    'title'    => isset($validated['title']) ? trim((string) $validated['title']) : $coordination->title,
+                    'staff_id' => $targetStaffId,
+                    'link'     => isset($validated['link']) ? trim((string) $validated['link']) : $coordination->link,
+                ]);
+                $coordination->joiningStaff()->sync($syncData);
+            });
+        } catch (\Throwable $e) {
+            Log::error('Coordination API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update coordination: ' . $e->getMessage(),
+            ], 500);
+        }
         $coordination->load(['staff:id,name,email,profile_image', 'creator:id,name,email', 'joiningStaff:id,name,email,profile_image']);
 
         // Notify newly added staff
@@ -418,25 +451,33 @@ class CoordinationApiController extends Controller
 
         $forceJoin = $request->boolean('force_join', false);
 
-        if (!$pivot) {
-            $pivot = CoordinationJoiningStaff::create([
-                'coordination_id' => $coordination->coordination_id,
-                'user_id'         => $currentUser->id,
-                'status'          => 'Joined',
-                'joined_at'       => now(),
-            ]);
-            $newStatus = 'Joined';
-        } else {
-            if ($forceJoin) {
+        try {
+            if (!$pivot) {
+                $pivot = CoordinationJoiningStaff::create([
+                    'coordination_id' => $coordination->coordination_id,
+                    'user_id'         => $currentUser->id,
+                    'status'          => 'Joined',
+                    'joined_at'       => now(),
+                ]);
                 $newStatus = 'Joined';
             } else {
-                $newStatus = ($pivot->status === 'Joined') ? 'Pending' : 'Joined';
-            }
+                if ($forceJoin) {
+                    $newStatus = 'Joined';
+                } else {
+                    $newStatus = ($pivot->status === 'Joined') ? 'Pending' : 'Joined';
+                }
 
-            $pivot->update([
-                'status'    => $newStatus,
-                'joined_at' => ($newStatus === 'Joined') ? ($pivot->joined_at ?? now()) : null,
-            ]);
+                $pivot->update([
+                    'status'    => $newStatus,
+                    'joined_at' => ($newStatus === 'Joined') ? ($pivot->joined_at ?? now()) : null,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Coordination API toggleJoinStatus error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update join status: ' . $e->getMessage(),
+            ], 500);
         }
 
         $msg = ($newStatus === 'Joined') ? 'You have joined this coordination.' : 'Status updated to pending.';

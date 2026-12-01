@@ -19,7 +19,8 @@ class StaffAuthController extends Controller
             'fcmtoken' => ['nullable', 'string'],
         ]);
 
-        $user = User::where('email', $validated['email'])->first();
+        $email = strtolower(trim($validated['email']));
+        $user = User::where('email', $email)->first();
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             throw ValidationException::withMessages([
@@ -27,14 +28,24 @@ class StaffAuthController extends Controller
             ]);
         }
 
-        if ($request->filled('fcmtoken')) {
-            $user->fcmtoken = $request->input('fcmtoken');
-            $user->save();
+        try {
+            if ($request->filled('fcmtoken')) {
+                $fcm = trim((string) $request->input('fcmtoken'));
+                if ($fcm !== '' && !in_array(strtolower($fcm), ['null', 'undefined'], true)) {
+                    $user->fcmtoken = $fcm;
+                    $user->save();
+                }
+            }
+
+            $token = $user->createToken('staff-api')->plainTextToken;
+            $userData = $this->formatUserData($user);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('StaffAuth login error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Login failed: ' . $e->getMessage(),
+            ], 500);
         }
-
-        $token = $user->createToken('staff-api')->plainTextToken;
-
-        $userData = $this->formatUserData($user);
 
         // Check today's pending follow-up reminders and trigger push notification on login
         $todayRemindersCount = 0;
@@ -120,19 +131,24 @@ class StaffAuthController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $menuAccess = $this->getMenuAccess($user);
-        $menuList   = $this->getMenuList($user, $menuAccess);
+        try {
+            $menuAccess = $this->getMenuAccess($user);
+            $menuList   = $this->getMenuList($user, $menuAccess);
 
-        return response()->json([
-            'status'      => true,
-            'user_id'     => $user->id,
-            'user_name'   => $user->name,
-            'role'        => $user->getRoleNames()->first(),
-            'menu_access' => $menuAccess,
-            'menus'       => $menuList,
-            'menu_names'  => collect($menuList)->where('has_access', true)->pluck('name')->values(),
-            'permissions' => $user->getAllPermissions()->pluck('name')->values(),
-        ]);
+            return response()->json([
+                'status'      => true,
+                'user_id'     => $user->id,
+                'user_name'   => $user->name,
+                'role'        => $user->getRoleNames()->first(),
+                'menu_access' => $menuAccess,
+                'menus'       => $menuList,
+                'menu_names'  => collect($menuList)->where('has_access', true)->pluck('name')->values(),
+                'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('StaffAuth menuAccess error: ' . $e->getMessage());
+            return response()->json(['status' => false, 'message' => 'Failed to load menu access.'], 500);
+        }
     }
 
     public function logout(Request $request)
@@ -156,18 +172,23 @@ class StaffAuthController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $check = $user->canCheckOut();
+        try {
+            $check = $user->canCheckOut();
 
-        return response()->json([
-            'status'          => true,
-            'can_checkout'    => $check['allowed'],
-            'can_logout'      => true,
-            'message'         => $check['message'],
-            'completed_calls' => $check['completed'],
-            'required_calls'  => $check['required'],
-            'remaining_calls' => $check['remaining'],
-            'is_mandatory'    => $user->isSalesManager(),
-        ]);
+            return response()->json([
+                'status'          => true,
+                'can_checkout'    => $check['allowed'],
+                'can_logout'      => true,
+                'message'         => $check['message'],
+                'completed_calls' => $check['completed'],
+                'required_calls'  => $check['required'],
+                'remaining_calls' => $check['remaining'],
+                'is_mandatory'    => $user->isSalesManager(),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('StaffAuth callCheckOutStatus error: ' . $e->getMessage());
+            return response()->json(['status' => false, 'message' => 'Failed to check call checkout status.'], 500);
+        }
     }
 
     /**

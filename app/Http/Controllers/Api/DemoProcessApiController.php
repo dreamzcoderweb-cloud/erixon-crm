@@ -24,10 +24,11 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 
 class DemoProcessApiController extends Controller
 {
-    use HasApiPermissionCheck, SendsPushNotifications;
+    use HasApiPermissionCheck, NormalizesApiPayload, SendsPushNotifications;
     /**
      * Get dropdown data, custom fields, and configuration for Demo Process form.
      * GET /api/v1/demo-processes/form-data
@@ -39,12 +40,15 @@ class DemoProcessApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if (!$this->hasPermission($currentUser, 'demo-processes.view')) {
+        if (!$this->hasPermission($currentUser, 'demo-processes.view')
+            && !$this->hasPermission($currentUser, 'demo-processes.create')
+            && !$this->hasPermission($currentUser, 'demo-processes.edit')
+        ) {
             return response()->json(['status' => false, 'message' => 'Access denied. You do not have permission to view Demo Process.'], 403);
         }
 
         // Active Staff List
-        $staffList = User::where('status', 'Active')
+        $staffList = User::where('status', 1)
             ->orderBy('name', 'asc')
             ->get(['id', 'name', 'email', 'mobile_number', 'designation']);
 
@@ -53,23 +57,29 @@ class DemoProcessApiController extends Controller
         }
 
         // Product Managers (Assigned By options)
-        $productManagers = User::whereHas('roles', function ($q) {
-            $q->where('name', 'like', '%Product Manager%')
-              ->orWhere('name', 'like', '%Super Admin%')
-              ->orWhere('name', 'like', '%Admin%');
-        })->orWhere('id', 1)->orderBy('name', 'asc')->get(['id', 'name', 'email', 'designation']);
+        $productManagers = User::where('status', 1)
+            ->where(function ($q) {
+                $q->whereHas('roles', function ($rq) {
+                    $rq->where('name', 'like', '%Product Manager%')
+                       ->orWhere('name', 'like', '%Super Admin%')
+                       ->orWhere('name', 'like', '%Admin%');
+                })->orWhere('id', 1);
+            })->orderBy('name', 'asc')->get(['id', 'name', 'email', 'designation']);
 
         if ($productManagers->isEmpty()) {
             $productManagers = $staffList;
         }
 
         // Support Team (Sub Assigned By options)
-        $supportTeam = User::whereHas('roles', function ($q) {
-            $q->where('name', 'like', '%Support%')
-              ->orWhere('name', 'like', '%Product Manager%')
-              ->orWhere('name', 'like', '%Super Admin%')
-              ->orWhere('name', 'like', '%Admin%');
-        })->orWhere('id', 1)->orderBy('name', 'asc')->get(['id', 'name', 'email', 'designation']);
+        $supportTeam = User::where('status', 1)
+            ->where(function ($q) {
+                $q->whereHas('roles', function ($rq) {
+                    $rq->where('name', 'like', '%Support%')
+                       ->orWhere('name', 'like', '%Product Manager%')
+                       ->orWhere('name', 'like', '%Super Admin%')
+                       ->orWhere('name', 'like', '%Admin%');
+                })->orWhere('id', 1);
+            })->orderBy('name', 'asc')->get(['id', 'name', 'email', 'designation']);
 
         if ($supportTeam->isEmpty()) {
             $supportTeam = $staffList;
@@ -280,13 +290,15 @@ class DemoProcessApiController extends Controller
             return $this->permissionDeniedResponse('create Demo Process');
         }
 
+        $payload = $this->normalizeDemoPayload($request, 'Pending');
+
         $rules = [
             'customer_name'       => 'required|string|max:255',
             'customer_phone'      => 'required|string|max:30',
             'lead_requirement_id' => 'nullable|exists:lead_requirements,lead_requirements_id',
             'lead_source_id'      => 'nullable|exists:lead_sources,lead_sources_id',
             'demo_date'           => 'required|date',
-            'demo_time'           => 'required|string',
+            'demo_time'           => 'required|string|max:20',
             'customer_type'       => 'nullable|string|max:100',
             'assigned_by'         => 'nullable|exists:users,id',
             'sub_assigned_by'     => 'nullable|exists:users,id',
@@ -303,23 +315,26 @@ class DemoProcessApiController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
-        $validator = Validator::make($request->all(), $rules);
+        $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames($customAttributes);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
+        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? $payload['demo_date'];
+        $demoTimeStr = substr(trim((string) $payload['demo_time']), 0, 20);
+
         // Validate slot conflict (within 1 hour)
-        $conflictingDemo = DemoProcess::findConflictingSlot($request->input('demo_date'), $request->input('demo_time'));
+        $conflictingDemo = DemoProcess::findConflictingSlot($demoDateYmd, $demoTimeStr);
         if ($conflictingDemo) {
             $msg = 'A demo is already scheduled for this time. Please schedule the demo at least 1 hour later.';
             try {
-                $currentUser->notify(new DemoProcessConflictNotification($request->input('demo_date'), $request->input('demo_time'), $conflictingDemo));
+                $currentUser->notify(new DemoProcessConflictNotification($demoDateYmd, $demoTimeStr, $conflictingDemo));
                 $this->sendPushNotification(
                     $currentUser,
                     'Demo Slot Already Booked',
@@ -342,31 +357,39 @@ class DemoProcessApiController extends Controller
         $isSalesTeam = $this->isSalesTeamUser($currentUser);
 
         // Auto-resolve product / lead requirement from customer phone if omitted
-        $leadReqId = $request->filled('lead_requirement_id') ? $request->input('lead_requirement_id') : null;
-        if (!$leadReqId && $request->filled('customer_phone')) {
-            $matchedLead = Lead::whereHas('customer', function ($q) use ($request) {
-                $q->where('mobile', $request->input('customer_phone'));
+        $leadReqId = !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null;
+        if (!$leadReqId && !empty($payload['customer_phone'])) {
+            $matchedLead = Lead::whereHas('customer', function ($q) use ($payload) {
+                $q->where('mobile', trim((string) $payload['customer_phone']));
             })->latest('lead_id')->first();
             if ($matchedLead && $matchedLead->lead_requirement_id) {
                 $leadReqId = $matchedLead->lead_requirement_id;
             }
         }
 
-        $demoProcess = DemoProcess::create([
-            'customer_name'       => trim($request->input('customer_name')),
-            'customer_phone'      => trim($request->input('customer_phone')),
-            'lead_requirement_id' => $leadReqId,
-            'lead_source_id'      => $request->filled('lead_source_id') ? $request->input('lead_source_id') : null,
-            'demo_date'           => $request->input('demo_date'),
-            'demo_time'           => $request->input('demo_time'),
-            'customer_type'       => $request->input('customer_type'),
-            'created_by'          => $currentUser->id,
-            'assigned_by'         => $request->filled('assigned_by') ? $request->input('assigned_by') : null,
-            'sub_assigned_by'     => $isSalesTeam ? null : ($request->filled('sub_assigned_by') ? $request->input('sub_assigned_by') : null),
-            'status'              => $request->input('status') ?? 'Pending',
-            'remarks'             => $request->input('remarks'),
-            'custom_fields'       => $request->input('custom_fields'),
-        ]);
+        try {
+            $demoProcess = DemoProcess::create([
+                'customer_name'       => trim((string) $payload['customer_name']),
+                'customer_phone'      => trim((string) $payload['customer_phone']),
+                'lead_requirement_id' => $leadReqId,
+                'lead_source_id'      => !empty($payload['lead_source_id']) ? (int) $payload['lead_source_id'] : null,
+                'demo_date'           => $demoDateYmd,
+                'demo_time'           => $demoTimeStr,
+                'customer_type'       => $payload['customer_type'] ?? null,
+                'created_by'          => $currentUser->id,
+                'assigned_by'         => !empty($payload['assigned_by']) ? (int) $payload['assigned_by'] : null,
+                'sub_assigned_by'     => $isSalesTeam ? null : (!empty($payload['sub_assigned_by']) ? (int) $payload['sub_assigned_by'] : null),
+                'status'              => $payload['status'] ?? 'Pending',
+                'remarks'             => $payload['remarks'] ?? null,
+                'custom_fields'       => $payload['custom_fields'] ?? null,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('DemoProcess API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create Demo Process: ' . $e->getMessage(),
+            ], 500);
+        }
 
         // Send notifications
         $this->sendDemoNotifications($demoProcess, 'created');
@@ -444,13 +467,15 @@ class DemoProcessApiController extends Controller
             ], 404);
         }
 
+        $payload = $this->normalizeDemoPayload($request, $demoProcess->status ?? 'Pending');
+
         $rules = [
             'customer_name'       => 'required|string|max:255',
             'customer_phone'      => 'required|string|max:30',
             'lead_requirement_id' => 'nullable|exists:lead_requirements,lead_requirements_id',
             'lead_source_id'      => 'nullable|exists:lead_sources,lead_sources_id',
             'demo_date'           => 'required|date',
-            'demo_time'           => 'required|string',
+            'demo_time'           => 'required|string|max:20',
             'customer_type'       => 'nullable|string|max:100',
             'assigned_by'         => 'nullable|exists:users,id',
             'sub_assigned_by'     => 'nullable|exists:users,id',
@@ -467,23 +492,26 @@ class DemoProcessApiController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
-        $validator = Validator::make($request->all(), $rules);
+        $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames($customAttributes);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
+        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? $payload['demo_date'];
+        $demoTimeStr = substr(trim((string) $payload['demo_time']), 0, 20);
+
         // Validate slot conflict (within 1 hour), excluding current demo
-        $conflictingDemo = DemoProcess::findConflictingSlot($request->input('demo_date'), $request->input('demo_time'), (int) $id);
+        $conflictingDemo = DemoProcess::findConflictingSlot($demoDateYmd, $demoTimeStr, (int) $id);
         if ($conflictingDemo) {
             $msg = 'A demo is already scheduled for this time. Please schedule the demo at least 1 hour later.';
             try {
-                $currentUser->notify(new DemoProcessConflictNotification($request->input('demo_date'), $request->input('demo_time'), $conflictingDemo));
+                $currentUser->notify(new DemoProcessConflictNotification($demoDateYmd, $demoTimeStr, $conflictingDemo));
                 $this->sendPushNotification(
                     $currentUser,
                     'Demo Slot Already Booked',
@@ -504,23 +532,31 @@ class DemoProcessApiController extends Controller
         }
 
         $oldStatus = $demoProcess->status;
-        $newStatus = $request->input('status');
+        $newStatus = $payload['status'];
         $isSalesTeam = $this->isSalesTeamUser($currentUser);
 
-        $demoProcess->update([
-            'customer_name'       => trim($request->input('customer_name')),
-            'customer_phone'      => trim($request->input('customer_phone')),
-            'lead_requirement_id' => $request->filled('lead_requirement_id') ? $request->input('lead_requirement_id') : null,
-            'lead_source_id'      => $request->filled('lead_source_id') ? $request->input('lead_source_id') : null,
-            'demo_date'           => $request->input('demo_date'),
-            'demo_time'           => $request->input('demo_time'),
-            'customer_type'       => $request->input('customer_type'),
-            'assigned_by'         => $request->filled('assigned_by') ? $request->input('assigned_by') : null,
-            'sub_assigned_by'     => $isSalesTeam ? $demoProcess->sub_assigned_by : ($request->filled('sub_assigned_by') ? $request->input('sub_assigned_by') : null),
-            'status'              => $newStatus,
-            'remarks'             => $request->input('remarks'),
-            'custom_fields'       => $request->input('custom_fields'),
-        ]);
+        try {
+            $demoProcess->update([
+                'customer_name'       => trim((string) $payload['customer_name']),
+                'customer_phone'      => trim((string) $payload['customer_phone']),
+                'lead_requirement_id' => !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null,
+                'lead_source_id'      => !empty($payload['lead_source_id']) ? (int) $payload['lead_source_id'] : null,
+                'demo_date'           => $demoDateYmd,
+                'demo_time'           => $demoTimeStr,
+                'customer_type'       => $payload['customer_type'] ?? null,
+                'assigned_by'         => !empty($payload['assigned_by']) ? (int) $payload['assigned_by'] : null,
+                'sub_assigned_by'     => $isSalesTeam ? $demoProcess->sub_assigned_by : (!empty($payload['sub_assigned_by']) ? (int) $payload['sub_assigned_by'] : null),
+                'status'              => $newStatus,
+                'remarks'             => $payload['remarks'] ?? null,
+                'custom_fields'       => $payload['custom_fields'] ?? null,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('DemoProcess API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update Demo Process: ' . $e->getMessage(),
+            ], 500);
+        }
 
         if ($oldStatus !== 'Finished' && $newStatus === 'Finished') {
             $this->sendDemoNotifications($demoProcess, 'finished');
@@ -696,5 +732,50 @@ class DemoProcessApiController extends Controller
         return $user->hasRole('sales team') || $user->roles->contains(function ($r) {
             return strtolower($r->name) === 'sales team';
         });
+    }
+
+    /**
+     * Normalize mobile app Demo Process payloads before validation and storage.
+     */
+    private function normalizeDemoPayload(Request $request, ?string $defaultStatus = 'Pending'): array
+    {
+        $payload = $request->all();
+
+        $this->normalizeNullableFkIds($payload, ['lead_requirement_id', 'lead_source_id', 'assigned_by', 'sub_assigned_by']);
+        $this->normalizeNullableScalars($payload, ['customer_type', 'remarks']);
+        $this->normalizeDateFields($payload, ['demo_date']);
+
+        if (isset($payload['demo_time']) && is_string($payload['demo_time'])) {
+            $payload['demo_time'] = trim($payload['demo_time']);
+        }
+
+        if (!array_key_exists('status', $payload) || $payload['status'] === null || $payload['status'] === '') {
+            if ($defaultStatus !== null) {
+                $payload['status'] = $defaultStatus;
+            }
+        }
+        $this->normalizeCaseInsensitiveEnum($payload, 'status', [
+            'pending'   => 'Pending',
+            'open'      => 'Pending',
+            '0'         => 'Pending',
+            'finished'  => 'Finished',
+            'completed' => 'Finished',
+            'done'      => 'Finished',
+            '1'         => 'Finished',
+        ]);
+
+        if (isset($payload['custom_fields']) && is_string($payload['custom_fields'])) {
+            $decoded = json_decode($payload['custom_fields'], true);
+            $payload['custom_fields'] = is_array($decoded) ? $decoded : null;
+        }
+        if (!empty($payload['custom_fields']) && is_array($payload['custom_fields'])) {
+            $dateFields = DemoProcessCustomField::where('status', 1)
+                ->where('field_type', 'Date')
+                ->pluck('field_name')
+                ->all();
+            $this->normalizeCustomFieldDateValues($payload, $dateFields);
+        }
+
+        return $payload;
     }
 }

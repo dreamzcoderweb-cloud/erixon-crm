@@ -8,14 +8,16 @@ use App\Models\PermissionRequest;
 use App\Models\User;
 use App\Services\SalaryCalculationService;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class AttendanceApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     protected SalaryCalculationService $salaryCalculator;
 
@@ -96,17 +98,17 @@ class AttendanceApiController extends Controller
                 $activeSession = [
                     'session'            => (int) ($lastSession['session'] ?? count($sessions)),
                     'check_in'           => $lastSession['check_in'],
-                    'check_in_formatted' => Carbon::parse($lastSession['check_in'])->format('h:i A'),
+                    'check_in_formatted' => $this->safeFormatTime($lastSession['check_in']),
                     'latitude'           => $lastSession['latitude'] ?? null,
                     'longitude'          => $lastSession['longitude'] ?? null,
                     'elapsed_minutes'    => $diffMinutes,
                     'elapsed_formatted'  => ($hours > 0 ? "{$hours} hrs " : '') . "{$mins} mins",
                 ];
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $activeSession = [
                     'session'            => (int) ($lastSession['session'] ?? count($sessions)),
                     'check_in'           => $lastSession['check_in'],
-                    'check_in_formatted' => Carbon::parse($lastSession['check_in'])->format('h:i A'),
+                    'check_in_formatted' => $this->safeFormatTime($lastSession['check_in']),
                     'latitude'           => $lastSession['latitude'] ?? null,
                     'longitude'          => $lastSession['longitude'] ?? null,
                 ];
@@ -114,12 +116,12 @@ class AttendanceApiController extends Controller
         }
 
         $firstCheckIn = !empty($sessions) && !empty($sessions[0]['check_in'])
-            ? Carbon::parse($sessions[0]['check_in'])->format('h:i A')
-            : (!empty($attendance->check_in) ? Carbon::parse($attendance->check_in)->format('h:i A') : null);
+            ? $this->safeFormatTime($sessions[0]['check_in'])
+            : $this->safeFormatTime($attendance->check_in ?? null);
 
         $lastCheckOut = (!$isCheckedIn && $lastSession && !empty($lastSession['check_out']))
-            ? Carbon::parse($lastSession['check_out'])->format('h:i A')
-            : (!empty($attendance->check_out) && !$isCheckedIn ? Carbon::parse($attendance->check_out)->format('h:i A') : null);
+            ? $this->safeFormatTime($lastSession['check_out'])
+            : (!$isCheckedIn ? $this->safeFormatTime($attendance->check_out ?? null) : null);
 
         $statusKey = $isCheckedIn ? 'checked_in' : (!empty($sessions) ? 'checked_out' : 'not_checked_in');
 
@@ -128,9 +130,9 @@ class AttendanceApiController extends Controller
             return [
                 'session'             => (int) ($s['session'] ?? 1),
                 'check_in'            => $s['check_in'] ?? null,
-                'check_in_formatted'  => !empty($s['check_in']) ? Carbon::parse($s['check_in'])->format('h:i A') : null,
+                'check_in_formatted'  => $this->safeFormatTime($s['check_in'] ?? null),
                 'check_out'           => $s['check_out'] ?? null,
-                'check_out_formatted' => !empty($s['check_out']) ? Carbon::parse($s['check_out'])->format('h:i A') : null,
+                'check_out_formatted' => $this->safeFormatTime($s['check_out'] ?? null),
                 'latitude'            => $s['latitude'] ?? null,
                 'longitude'           => $s['longitude'] ?? null,
             ];
@@ -174,23 +176,24 @@ class AttendanceApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $validator = Validator::make($request->all(), [
-            'latitude'  => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+        $coordPayload = $request->only(['latitude', 'longitude']);
+        $this->normalizeNullableScalars($coordPayload, ['latitude', 'longitude']);
+
+        $validator = Validator::make($coordPayload, [
+            'latitude'  => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors()
             ], 422);
         }
 
-        $lat = $request->input('latitude');
-        $lng = $request->input('longitude');
-        if (!is_null($lat) && !is_numeric($lat)) { $lat = null; }
-        if (!is_null($lng) && !is_numeric($lng)) { $lng = null; }
+        $lat = isset($coordPayload['latitude']) && is_numeric($coordPayload['latitude']) ? (float) $coordPayload['latitude'] : null;
+        $lng = isset($coordPayload['longitude']) && is_numeric($coordPayload['longitude']) ? (float) $coordPayload['longitude'] : null;
 
         $today = Carbon::now()->toDateString();
         $nowTime = Carbon::now()->format('H:i:s');
@@ -238,7 +241,12 @@ class AttendanceApiController extends Controller
                 $createData['permission_id']    = $approvedPermission->id;
             }
 
-            $attendance = Attendance::create($createData);
+            try {
+                $attendance = Attendance::create($createData);
+            } catch (\Throwable $e) {
+                Log::error('Attendance checkIn create error: ' . $e->getMessage());
+                return response()->json(['status' => false, 'message' => 'Failed to check in: ' . $e->getMessage()], 500);
+            }
 
             return response()->json([
                 'status'  => true,
@@ -298,7 +306,17 @@ class AttendanceApiController extends Controller
             $updateData['permission_id']    = $approvedPermission->id;
         }
 
-        $attendance->update($updateData);
+        try {
+            try {
+            $attendance->update($updateData);
+        } catch (\Throwable $e) {
+            Log::error('Attendance checkOut update error: ' . $e->getMessage());
+            return response()->json(['status' => false, 'message' => 'Failed to check out: ' . $e->getMessage()], 500);
+        }
+        } catch (\Throwable $e) {
+            Log::error('Attendance checkIn update error: ' . $e->getMessage());
+            return response()->json(['status' => false, 'message' => 'Failed to check in: ' . $e->getMessage()], 500);
+        }
 
         return response()->json([
             'status'  => true,
@@ -337,15 +355,18 @@ class AttendanceApiController extends Controller
             ], 403);
         }
 
-        $validator = Validator::make($request->all(), [
-            'latitude'  => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+        $coordPayload = $request->only(['latitude', 'longitude']);
+        $this->normalizeNullableScalars($coordPayload, ['latitude', 'longitude']);
+
+        $validator = Validator::make($coordPayload, [
+            'latitude'  => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors()
             ], 422);
         }
@@ -393,7 +414,12 @@ class AttendanceApiController extends Controller
             $updateData['check_out'] = $nowTime;
         }
 
-        $attendance->update($updateData);
+        try {
+            $attendance->update($updateData);
+        } catch (\Throwable $e) {
+            Log::error('Attendance checkOut update error: ' . $e->getMessage());
+            return response()->json(['status' => false, 'message' => 'Failed to check out: ' . $e->getMessage()], 500);
+        }
 
         return response()->json([
             'status'  => true,
@@ -427,15 +453,17 @@ class AttendanceApiController extends Controller
 
         // Support admin/super admin querying another staff's attendance
         $targetUser = $user;
-        if (($request->filled('user_id') || $request->filled('staff_id')) && $user->isAdmin()) {
-            $reqUserId = (int) ($request->input('user_id') ?? $request->input('staff_id'));
+        $reqUserId = $this->positiveIntFilter($request, 'user_id') ?? $this->positiveIntFilter($request, 'staff_id');
+        if ($reqUserId && $user->isAdmin()) {
             $foundStaff = User::find($reqUserId);
-            if ($foundStaff) {
-                $targetUser = $foundStaff;
+            if (!$foundStaff) {
+                return response()->json(['status' => false, 'message' => 'Requested staff member not found.'], 404);
             }
+            $targetUser = $foundStaff;
         }
 
-        $month      = $request->input('month');
+        $monthMeta  = $this->parseMonthFilter($request->input('month'));
+        $month      = $monthMeta ? $monthMeta['ym'] : null;
         $rawStart   = $request->input('start_date') ?? $request->input('from_date');
         $rawEnd     = $request->input('end_date') ?? $request->input('to_date');
         $rawDate    = $request->input('date');
@@ -444,32 +472,27 @@ class AttendanceApiController extends Controller
         $endDate    = null;
 
         if (!empty($rawDate)) {
-            try {
-                $startDate = Carbon::parse($rawDate)->format('Y-m-d');
-                $endDate   = $startDate;
-            } catch (\Exception $e) {}
+            $parsedDate = $this->parseDateYmd($rawDate);
+            if ($parsedDate) {
+                $startDate = $parsedDate;
+                $endDate   = $parsedDate;
+            }
         } else {
-            if (!empty($rawStart)) {
-                try {
-                    $startDate = Carbon::parse($rawStart)->format('Y-m-d');
-                } catch (\Exception $e) {}
-            }
-            if (!empty($rawEnd)) {
-                try {
-                    $endDate = Carbon::parse($rawEnd)->format('Y-m-d');
-                } catch (\Exception $e) {}
-            }
-            if (!empty($startDate) && !empty($endDate) && $startDate > $endDate) {
+            $startDate = $this->parseDateYmd($rawStart);
+            $endDate   = $this->parseDateYmd($rawEnd);
+            if ($startDate && $endDate && $startDate > $endDate) {
                 [$startDate, $endDate] = [$endDate, $startDate];
             }
         }
 
-        $status     = $request->input('status');
+        $rawStatus  = trim((string) ($request->input('status') ?? ''));
+        $status     = ($rawStatus !== '' && strtolower($rawStatus) !== 'null') ? $rawStatus : null;
         $perPage    = max(1, min((int) ($request->input('per_page', 15)), 100));
 
         // Default to current month ONLY if no date range or single date or month filter was provided
         if (empty($startDate) && empty($endDate) && empty($month)) {
             $month = Carbon::now()->format('Y-m');
+            $monthMeta = $this->parseMonthFilter($month);
         }
 
         $query = Attendance::with('permissionRequest')
@@ -481,15 +504,22 @@ class AttendanceApiController extends Controller
             $query->whereDate('date', '>=', $startDate);
         } elseif (!empty($endDate)) {
             $query->whereDate('date', '<=', $endDate);
-        } elseif (!empty($month)) {
-            $parts = explode('-', $month);
-            $y = $parts[0] ?? date('Y');
-            $m = $parts[1] ?? date('m');
-            $query->whereYear('date', $y)->whereMonth('date', $m);
+        } elseif (!empty($monthMeta)) {
+            $query->whereYear('date', $monthMeta['year'])->whereMonth('date', $monthMeta['month']);
         }
 
-        if (!empty($status) && $status !== 'all') {
-            $query->where('status', $status);
+        if ($status !== null && strtolower($status) !== 'all') {
+            $statusMap = [
+                'present'  => 'Present',
+                'late'     => 'Late',
+                'half day' => 'Half Day',
+                'half_day' => 'Half Day',
+                'absent'   => 'Absent',
+                'on leave' => 'On Leave',
+                'on_leave' => 'On Leave',
+            ];
+            $normalizedStatus = $statusMap[strtolower($status)] ?? $status;
+            $query->where('status', $normalizedStatus);
         }
 
         // Fetch all records chronologically for summary calculations (late count, deduction, worked hours)
@@ -506,13 +536,16 @@ class AttendanceApiController extends Controller
         $allowedLateCount    = (int) ($targetUser->late_attendance_count ?? 3);
 
         $rawAllowTime = $targetUser->allow_check_in_time ?? $targetUser->check_in_time ?? '09:10:00';
-        $allowTime24  = Carbon::parse($rawAllowTime)->format('H:i:s');
+        $allowDt      = $this->parseCarbonFlexible($rawAllowTime);
+        $allowTime24  = $allowDt ? $allowDt->format('H:i:s') : '09:10:00';
 
         // Pre-calculate per-minute salary for deductions if user has base_salary
         $baseSalary = (float) ($targetUser->base_salary ?? 0);
         $perMinuteSalary = 0;
         if ($baseSalary > 0) {
-            $refDate = !empty($month) ? Carbon::parse($month . '-01') : (!empty($startDate) ? Carbon::parse($startDate) : Carbon::today());
+            $refDate = !empty($month)
+                ? (Carbon::createFromFormat('Y-m-d', $month . '-01') ?: Carbon::today())
+                : (!empty($startDate) ? ($this->parseCarbonFlexible($startDate) ?? Carbon::today()) : Carbon::today());
             $workingDays = $this->salaryCalculator->workingDaysInMonth($refDate);
             $dailyMins = $this->salaryCalculator->dailyWorkingMinutes($targetUser);
             $perDaySalary = $workingDays > 0 ? ($baseSalary / $workingDays) : 0;
@@ -598,24 +631,25 @@ class AttendanceApiController extends Controller
                 return [
                     'session'             => (int) ($s['session'] ?? 1),
                     'check_in'            => $s['check_in'] ?? null,
-                    'check_in_formatted'  => !empty($s['check_in']) ? Carbon::parse($s['check_in'])->format('h:i A') : null,
+                    'check_in_formatted'  => $this->safeFormatTime($s['check_in'] ?? null),
                     'check_out'           => $s['check_out'] ?? null,
-                    'check_out_formatted' => !empty($s['check_out']) ? Carbon::parse($s['check_out'])->format('h:i A') : null,
+                    'check_out_formatted' => $this->safeFormatTime($s['check_out'] ?? null),
                     'latitude'            => $s['latitude'] ?? null,
                     'longitude'           => $s['longitude'] ?? null,
                 ];
             }, $sessList);
 
             $firstCheckIn = !empty($sessList) && !empty($sessList[0]['check_in'])
-                ? Carbon::parse($sessList[0]['check_in'])->format('h:i A')
-                : (!empty($rec->check_in) ? Carbon::parse($rec->check_in)->format('h:i A') : '-');
+                ? ($this->safeFormatTime($sessList[0]['check_in']) ?? '-')
+                : ($this->safeFormatTime($rec->check_in ?? null) ?? '-');
 
             $lastSession = !empty($sessList) ? end($sessList) : null;
             $lastCheckOut = $lastSession && !empty($lastSession['check_out'])
-                ? Carbon::parse($lastSession['check_out'])->format('h:i A')
-                : (!empty($rec->check_out) ? Carbon::parse($rec->check_out)->format('h:i A') : '-');
+                ? ($this->safeFormatTime($lastSession['check_out']) ?? '-')
+                : ($this->safeFormatTime($rec->check_out ?? null) ?? '-');
 
-            $actualCheckIn24 = !empty($rec->check_in) ? Carbon::parse($rec->check_in)->format('H:i:s') : null;
+            $checkInCarbon = !empty($rec->check_in) ? $this->parseCarbonFlexible($rec->check_in) : null;
+            $actualCheckIn24 = $checkInCarbon ? $checkInCarbon->format('H:i:s') : null;
             $isLate = $actualCheckIn24 && $actualCheckIn24 > $allowTime24;
             $lateMinutes = 0;
             if ($isLate) {
@@ -624,14 +658,18 @@ class AttendanceApiController extends Controller
 
             // Permission breakdown
             $permPeriod = null;
-            if (!empty($rec->permission_start) && !empty($rec->permission_end)) {
-                $permPeriod = Carbon::parse($rec->permission_start)->format('h:i A') . ' → ' . Carbon::parse($rec->permission_end)->format('h:i A');
+            $permStartFmt = $this->safeFormatTime($rec->permission_start ?? null);
+            $permEndFmt   = $this->safeFormatTime($rec->permission_end ?? null);
+            if ($permStartFmt && $permEndFmt) {
+                $permPeriod = $permStartFmt . ' → ' . $permEndFmt;
             }
+
+            $dateCarbon = !empty($rec->date) ? $this->parseCarbonFlexible($rec->date) : null;
 
             return [
                 'attendance_id'       => $rec->attendance_id,
                 'date'                => $rec->date,
-                'date_formatted'      => Carbon::parse($rec->date)->format('D, d M Y'),
+                'date_formatted'      => $dateCarbon ? $dateCarbon->format('D, d M Y') : (string) $rec->date,
                 'status'              => $rec->status,
                 'first_check_in'      => $firstCheckIn,
                 'last_check_out'      => $lastCheckOut,
@@ -707,5 +745,14 @@ class AttendanceApiController extends Controller
         }
 
         return "{$hours} hrs";
+    }
+
+    /**
+     * Safely parse and format time strings to 'h:i A' without throwing on malformed input.
+     */
+    private function safeFormatTime(?string $rawTime): ?string
+    {
+        $dt = $this->parseCarbonFlexible($rawTime);
+        return $dt ? $dt->format('h:i A') : null;
     }
 }

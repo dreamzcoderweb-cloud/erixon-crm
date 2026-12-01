@@ -12,16 +12,19 @@ use App\Models\Lead;
 use App\Models\PendingWork;
 use App\Models\User;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class CallLogApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Get list of call logs formatted with mobile parameters.
@@ -49,36 +52,40 @@ class CallLogApiController extends Controller
 
         // Filter by customer
         if ($request->filled('customer_id')) {
-            $rawCustId = $request->input('customer_id');
-            $cleanCustId = preg_replace('/\D/', '', (string) $rawCustId);
-            $query->where(function ($q) use ($rawCustId, $cleanCustId) {
-                $q->where('customer_code', $rawCustId);
-                if (!empty($cleanCustId)) {
-                    $q->orWhere('customer_id', $cleanCustId);
-                }
-            });
+            $rawCustId = trim((string) $request->input('customer_id'));
+            $lowerCust = strtolower($rawCustId);
+            if ($rawCustId !== '0' && $lowerCust !== 'null' && $lowerCust !== 'undefined') {
+                $cleanCustId = preg_replace('/\D/', '', $rawCustId);
+                $query->where(function ($q) use ($rawCustId, $cleanCustId) {
+                    $q->where('customer_code', $rawCustId);
+                    if (!empty($cleanCustId) && (int) $cleanCustId > 0) {
+                        $q->orWhere('customer_id', (int) $cleanCustId);
+                    }
+                });
+            }
         }
 
         // Filter by lead
         if ($request->filled('lead_id')) {
-            $rawLeadId = $request->input('lead_id');
-            $cleanLeadId = preg_replace('/\D/', '', (string) $rawLeadId);
-            if (!empty($cleanLeadId)) {
-                $query->where('lead_id', $cleanLeadId);
+            $rawLeadId = trim((string) $request->input('lead_id'));
+            $cleanLeadId = preg_replace('/\D/', '', $rawLeadId);
+            if (!empty($cleanLeadId) && (int) $cleanLeadId > 0) {
+                $query->where('lead_id', (int) $cleanLeadId);
             }
         }
 
         // Filter by status
         if ($request->filled('status') || $request->filled('call_status')) {
-            $status = $request->input('status') ?? $request->input('call_status');
-            if ($status !== 'all') {
+            $status = trim((string) ($request->input('status') ?? $request->input('call_status')));
+            $lowerStatus = strtolower($status);
+            if ($status !== '' && $lowerStatus !== 'all' && $lowerStatus !== 'null') {
                 $query->where('call_status', $status);
             }
         }
 
         // Filter by search query
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
+            $search = trim((string) $request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('phone', 'LIKE', "%{$search}%")
                     ->orWhere('customer_name', 'LIKE', "%{$search}%")
@@ -87,27 +94,28 @@ class CallLogApiController extends Controller
             });
         }
 
-        // Date range filters
         // Date range filters (support start_date/end_date, from_date/to_date, date, or month)
-        $date = $request->input('date');
-        $month = $request->input('month');
-        $startDate = $request->input('start_date') ?? $request->input('from_date');
-        $endDate = $request->input('end_date') ?? $request->input('to_date');
+        $date = $this->parseDateYmd($request->input('date'));
+        $monthMeta = $this->parseMonthFilter($request->input('month'));
+        $startDate = $this->parseDateYmd($request->input('start_date') ?? $request->input('from_date'));
+        $endDate = $this->parseDateYmd($request->input('end_date') ?? $request->input('to_date'));
 
-        if (!empty($startDate) && !empty($endDate)) {
+        if ($startDate && $endDate) {
+            if ($startDate > $endDate) {
+                [$startDate, $endDate] = [$endDate, $startDate];
+            }
             $query->where(function ($q) use ($startDate, $endDate) {
                 $q->whereBetween('call_start_time', [$startDate . ' 00:00:00', $endDate . ' 23:59:59'])
                     ->orWhereBetween('created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59']);
             });
-        } elseif (!empty($date)) {
+        } elseif ($date) {
             $query->where(function ($q) use ($date) {
                 $q->whereDate('call_start_time', $date)
                     ->orWhereDate('created_at', $date);
             });
-        } elseif (!empty($month)) {
-            [$year, $selectedMonth] = array_pad(explode('-', $month), 2, null);
-            $y = $year ?: date('Y');
-            $m = $selectedMonth ?: date('m');
+        } elseif ($monthMeta) {
+            $y = $monthMeta['year'];
+            $m = $monthMeta['month'];
             $query->where(function ($q) use ($y, $m) {
                 $q->where(function ($sub) use ($y, $m) {
                     $sub->whereYear('call_start_time', $y)->whereMonth('call_start_time', $m);
@@ -190,49 +198,47 @@ class CallLogApiController extends Controller
 
         // Parse Start & End Times
         $tz = config('app.timezone', 'Asia/Kolkata');
-        $startTime = null;
-        if ($request->filled('call_start_time')) {
-            try {
-                $startTime = Carbon::parse($request->input('call_start_time'))->setTimezone($tz)->format('Y-m-d H:i:s');
-            } catch (\Exception $e) {
-            }
-        }
-
-        $endTime = null;
-        if ($request->filled('call_end_time')) {
-            try {
-                $endTime = Carbon::parse($request->input('call_end_time'))->setTimezone($tz)->format('Y-m-d H:i:s');
-            } catch (\Exception $e) {
-            }
-        }
+        $startTime = $this->parseDateTimeYmdHis($request->input('call_start_time'));
+        $endTime = $this->parseDateTimeYmdHis($request->input('call_end_time'));
 
         // Duration calculation or assignment
         $duration = $request->input('call_duration') ?? $request->input('duration');
+        if (is_string($duration) && in_array(strtolower(trim($duration)), ['', 'null', 'undefined'], true)) {
+            $duration = null;
+        }
         if (empty($duration) && $startTime && $endTime) {
             try {
-                $s = Carbon::parse($startTime);
-                $e = Carbon::parse($endTime);
+                $s = Carbon::parse($startTime, $tz);
+                $e = Carbon::parse($endTime, $tz);
                 $diffSec = max(0, $s->diffInSeconds($e));
-                $duration = gmdate('i:s', $diffSec);
-            } catch (\Exception $e) {
+                $duration = $diffSec >= 3600
+                    ? sprintf('%02d:%02d:%02d', intdiv($diffSec, 3600), intdiv($diffSec % 3600, 60), $diffSec % 60)
+                    : gmdate('i:s', $diffSec);
+            } catch (\Throwable $e) {
             }
         }
 
         $leadId = null;
         $customerId = null;
         $customerCode = null;
-        $customerName = trim((string) $request->input('customer_name'));
+        $rawCustName = $request->input('customer_name');
+        $customerName = (is_string($rawCustName) && !in_array(strtolower(trim($rawCustName)), ['null', 'undefined'], true))
+            ? trim($rawCustName)
+            : '';
         $followupId = null;
         $followupCode = null;
         $followupDate = null;
 
         // 1. Parse Followup ID & Followup Code (if calling from Follow-ups Page)
         $rawFollowupId = $request->input('followup_id');
+        if (is_string($rawFollowupId) && in_array(strtolower(trim($rawFollowupId)), ['', '0', 'fol_0', 'null', 'undefined'], true)) {
+            $rawFollowupId = null;
+        }
         $followupCode = !empty($rawFollowupId) ? (string) $rawFollowupId : null;
 
         if (!empty($rawFollowupId)) {
             $fDigits = preg_replace('/\D/', '', (string) $rawFollowupId);
-            if (!empty($fDigits)) {
+            if (!empty($fDigits) && (int) $fDigits > 0) {
                 $foundFoll = Followup::with('lead.customer')->find((int) $fDigits);
                 if ($foundFoll) {
                     $followupId = $foundFoll->followups_id;
@@ -247,7 +253,7 @@ class CallLogApiController extends Controller
                         $customerName = $foundFoll->lead->customer->name;
                     }
                     if (empty($followupDate) && !empty($foundFoll->next_followup_date)) {
-                        $followupDate = Carbon::parse($foundFoll->next_followup_date)->format('Y-m-d');
+                        $followupDate = $this->parseDateYmd($foundFoll->next_followup_date);
                     }
                 }
             }
@@ -257,7 +263,7 @@ class CallLogApiController extends Controller
         $rawLeadId = $request->input('lead_id');
         if (!empty($rawLeadId) && empty($leadId)) {
             $lDigits = preg_replace('/\D/', '', (string) $rawLeadId);
-            if (!empty($lDigits)) {
+            if (!empty($lDigits) && (int) $lDigits > 0) {
                 $foundLead = Lead::with('customer')->find((int) $lDigits);
                 if ($foundLead) {
                     $leadId = $foundLead->lead_id;
@@ -268,8 +274,6 @@ class CallLogApiController extends Controller
                     if (empty($customerName) && !empty($foundLead->customer?->name)) {
                         $customerName = $foundLead->customer->name;
                     }
-                } else {
-                    $leadId = (int) $lDigits;
                 }
             }
         }
@@ -278,7 +282,7 @@ class CallLogApiController extends Controller
         $rawCustomerId = $request->input('customer_id');
         if (!empty($rawCustomerId)) {
             $digitsOnly = preg_replace('/\D/', '', (string) $rawCustomerId);
-            if (!empty($digitsOnly)) {
+            if (!empty($digitsOnly) && (int) $digitsOnly > 0) {
                 $foundCust = Customer::find((int) $digitsOnly);
                 if ($foundCust) {
                     $customerId = $foundCust->customer_id;
@@ -392,124 +396,26 @@ class CallLogApiController extends Controller
         }
 
         // Status & Notes
-        $status = $request->input('status') ?? $request->input('call_status') ?? 'Answered';
-        $callType = $request->input('call_type') ?? 'Outbound';
+        $rawCallStatus = trim((string) ($request->input('status') ?? $request->input('call_status') ?? ''));
+        $status = ($rawCallStatus !== '' && strtolower($rawCallStatus) !== 'null') ? $rawCallStatus : 'Answered';
+        $rawCallType = trim((string) ($request->input('call_type') ?? ''));
+        $callType = ($rawCallType !== '' && strtolower($rawCallType) !== 'null') ? $rawCallType : 'Outbound';
         $notes = $request->input('notes');
 
-        // 6. Handle Followup Date & store in followups table
-        // Note: ONLY if followup_date is posted in the request, insert a record into the followups table.
+        $resolvedOrg = User::resolveValidBranchesAndTeams(null, null, $currentUser);
+        $primaryBranchId = $resolvedOrg['primary_branch_id'];
+        $primaryTeamId = $resolvedOrg['primary_team_id'];
+        $branchIds = $resolvedOrg['branch_ids'];
+        $teamIds = $resolvedOrg['team_ids'];
+
         $rawFollowupDate = $request->input('followup_date')
             ?? $request->input('followuo_date')
             ?? $request->input('next_followup_date');
 
-        if (!empty($rawFollowupDate)) {
-            $tz = config('app.timezone', 'Asia/Kolkata');
-            $parsedFollowupDateTime = null;
-            try {
-                $parsedFollowupDateTime = Carbon::parse($rawFollowupDate)->setTimezone($tz)->format('Y-m-d H:i:s');
-                $followupDate = Carbon::parse($rawFollowupDate)->setTimezone($tz)->format('Y-m-d');
-            } catch (\Exception $e) {
-                try {
-                    $parsedFollowupDateTime = Carbon::createFromFormat('d-m-Y', $rawFollowupDate)->setTimezone($tz)->format('Y-m-d 00:00:00');
-                    $followupDate = Carbon::createFromFormat('d-m-Y', $rawFollowupDate)->setTimezone($tz)->format('Y-m-d');
-                } catch (\Exception $e2) {
-                }
-            }
-
-            if (!empty($parsedFollowupDateTime)) {
-                // Ensure a valid lead exists (required for followups foreign key)
-                if (empty($leadId)) {
-                    if (!empty($customerId)) {
-                        $custLead = Lead::where('customer_id', $customerId)->orderBy('lead_id', 'desc')->first();
-                        if ($custLead) {
-                            $leadId = $custLead->lead_id;
-                        } else {
-                            $newLead = Lead::create([
-                                'customer_id'        => $customerId,
-                                'lead_title'         => 'Call Inquiry - ' . (!empty($customerName) ? $customerName : $phoneNumber),
-                                'assigned_to'        => $currentUser->id,
-                                'created_by'         => $currentUser->id,
-                                'status'             => 'Active',
-                                'next_followup_date' => $parsedFollowupDateTime,
-                            ]);
-                            $leadId = $newLead->lead_id;
-                        }
-                    } else {
-                        // Check if customer already exists by phone or create new
-                        $existingCust = !empty($phoneNumber)
-                            ? Customer::withTrashed()->where('mobile', $phoneNumber)->first()
-                            : null;
-
-                        if ($existingCust) {
-                            if ($existingCust->trashed()) {
-                                $existingCust->restore();
-                            }
-                            $customerId = $existingCust->customer_id;
-                            $customerCode = "CUST_{$customerId}";
-                            if (empty($customerName)) {
-                                $customerName = $existingCust->name;
-                            }
-                        } else {
-                            $newCust = Customer::create([
-                                'name'       => !empty($customerName) ? $customerName : "Customer ({$phoneNumber})",
-                                'mobile'     => $phoneNumber,
-                                'created_by' => $currentUser->id,
-                            ]);
-                            $customerId = $newCust->customer_id;
-                            $customerCode = "CUST_{$customerId}";
-                            $customerName = $newCust->name;
-                        }
-
-                        $newLead = Lead::create([
-                            'customer_id'        => $customerId,
-                            'lead_title'         => 'Call Inquiry - ' . $customerName,
-                            'assigned_to'        => $currentUser->id,
-                            'created_by'         => $currentUser->id,
-                            'status'             => 'Active',
-                            'next_followup_date' => $parsedFollowupDateTime,
-                        ]);
-                        $leadId = $newLead->lead_id;
-                    }
-                }
-
-                // If user called from an existing pending followup, mark it Completed
-                if (!empty($followupId)) {
-                    $prevFollowup = Followup::find($followupId);
-                    if ($prevFollowup && in_array(strtolower($prevFollowup->followup_status ?? ''), ['pending', 'open'])) {
-                        $prevFollowup->update(['followup_status' => 'Completed']);
-                    }
-                }
-
-                // Insert record into followups table
-                $followupType = $request->input('followup_type') ?? 'Call';
-                $followupRemarks = $request->input('remarks') ?? $notes ?? null;
-                $forwardTo = $request->input('forward_to')
-                    ?? (!empty($leadId) ? Lead::where('lead_id', $leadId)->value('assigned_to') : null)
-                    ?? $currentUser->id;
-                $newFollowupStatus = $request->input('followup_status') ?? 'Pending';
-
-                $newFollowup = Followup::create([
-                    'lead_id'            => (int) $leadId,
-                    'followup_type'      => $followupType,
-                    'duration'           => $duration,
-                    'remarks'            => $followupRemarks,
-                    'next_followup_date' => $parsedFollowupDateTime,
-                    'followup_status'    => $newFollowupStatus,
-                    'forward_to'         => $forwardTo,
-                    'created_by'         => $currentUser->id,
-                ]);
-
-                // Sync next_followup_date to the Lead model
-                if (!empty($leadId)) {
-                    Lead::where('lead_id', $leadId)->update([
-                        'next_followup_date' => $parsedFollowupDateTime,
-                    ]);
-                }
-
-                // Link this newly created followup to the call log
-                $followupId = $newFollowup->followups_id;
-                $followupCode = "FOL_{$newFollowup->followups_id}";
-            }
+        $parsedFollowupDateTime = $this->parseDateTimeYmdHis($rawFollowupDate);
+        $parsedFollowupYmd = $this->parseDateYmd($rawFollowupDate);
+        if ($parsedFollowupYmd) {
+            $followupDate = $parsedFollowupYmd;
         }
 
         // Detect or set call source (customers / leads / followups / direct)
@@ -526,66 +432,252 @@ class CallLogApiController extends Controller
             }
         }
 
-        // Handle Audio Recording file upload or file path string
-        $recordingFilePath = null;
-        $recordingId = null;
+        $safePhone = substr($phoneNumber, 0, 30);
+        $safeCustMobile = substr($phoneNumber, 0, 20);
 
-        if ($request->hasFile('recording_file')) {
-            $file = $request->file('recording_file');
-            $fileName = time() . '_' . str_replace(' ', '_', $file->getClientOriginalName());
-            $destinationPath = public_path('uploads/call_recordings');
+        try {
+            $callLog = DB::transaction(function () use (
+                $request,
+                $currentUser,
+                $tz,
+                $parsedFollowupDateTime,
+                $parsedFollowupYmd,
+                &$leadId,
+                &$customerId,
+                &$customerCode,
+                &$customerName,
+                &$followupId,
+                &$followupCode,
+                $followupDate,
+                $primaryBranchId,
+                $primaryTeamId,
+                $branchIds,
+                $teamIds,
+                $safePhone,
+                $safeCustMobile,
+                $duration,
+                $notes,
+                $callType,
+                $callSource,
+                $startTime,
+                $endTime,
+                $status
+            ) {
+                if (!empty($parsedFollowupDateTime)) {
+                    if (empty($leadId)) {
+                        if (!empty($customerId)) {
+                            $custLead = Lead::where('customer_id', $customerId)->orderBy('lead_id', 'desc')->first();
+                            if ($custLead) {
+                                $leadId = $custLead->lead_id;
+                            } else {
+                                $existingCustomer = Customer::find($customerId);
+                                $newLead = Lead::create([
+                                    'customer_id'        => $customerId,
+                                    'customer_name'      => $existingCustomer?->name ?? ($customerName ?: null),
+                                    'customer_type'      => $existingCustomer?->customer_type ?? 'user',
+                                    'mobile'             => $existingCustomer?->mobile ?? $safeCustMobile,
+                                    'email'              => $existingCustomer?->email,
+                                    'branch_id'          => $primaryBranchId,
+                                    'team_id'            => $primaryTeamId,
+                                    'lead_title'         => 'Call Inquiry - ' . (!empty($customerName) ? $customerName : $safePhone),
+                                    'assigned_to'        => $currentUser->id,
+                                    'created_by'         => $currentUser->id,
+                                    'status'             => 1,
+                                    'next_followup_date' => $parsedFollowupYmd,
+                                ]);
+                                if (!empty($branchIds)) {
+                                    $bSync = [];
+                                    foreach ($branchIds as $i => $bId) {
+                                        $bSync[$bId] = ['is_primary' => ($i === 0)];
+                                    }
+                                    $newLead->branches()->sync($bSync);
+                                }
+                                if (!empty($teamIds)) {
+                                    $tSync = [];
+                                    foreach ($teamIds as $i => $tId) {
+                                        $tSync[$tId] = ['is_primary' => ($i === 0)];
+                                    }
+                                    $newLead->teams()->sync($tSync);
+                                }
+                                $leadId = $newLead->lead_id;
+                            }
+                        } else {
+                            $existingCust = !empty($safeCustMobile)
+                                ? Customer::withTrashed()->where('mobile', $safeCustMobile)->first()
+                                : null;
 
-            if (!file_exists($destinationPath)) {
-                mkdir($destinationPath, 0777, true);
-            }
+                            if ($existingCust) {
+                                if ($existingCust->trashed()) {
+                                    $existingCust->restore();
+                                }
+                                $customerId = $existingCust->customer_id;
+                                $customerCode = "CUST_{$customerId}";
+                                if (empty($customerName)) {
+                                    $customerName = $existingCust->name;
+                                }
+                            } else {
+                                $newCust = Customer::create([
+                                    'customer_type' => 'user',
+                                    'name'          => !empty($customerName) ? $customerName : "Customer ({$safeCustMobile})",
+                                    'mobile'        => $safeCustMobile,
+                                    'branch_id'     => $primaryBranchId,
+                                    'team_id'       => $primaryTeamId,
+                                    'status'        => 1,
+                                    'created_by'    => $currentUser->id,
+                                ]);
+                                if (!empty($branchIds)) {
+                                    $bSync = [];
+                                    foreach ($branchIds as $i => $bId) {
+                                        $bSync[$bId] = ['is_primary' => ($i === 0)];
+                                    }
+                                    $newCust->branches()->sync($bSync);
+                                }
+                                if (!empty($teamIds)) {
+                                    $tSync = [];
+                                    foreach ($teamIds as $i => $tId) {
+                                        $tSync[$tId] = ['is_primary' => ($i === 0)];
+                                    }
+                                    $newCust->teams()->sync($tSync);
+                                }
+                                $customerId = $newCust->customer_id;
+                                $customerCode = "CUST_{$customerId}";
+                                $customerName = $newCust->name;
+                            }
 
-            $file->move($destinationPath, $fileName);
-            $recordingFilePath = 'uploads/call_recordings/' . $fileName;
+                            $newLead = Lead::create([
+                                'customer_id'        => $customerId,
+                                'customer_name'      => $customerName,
+                                'customer_type'      => 'user',
+                                'mobile'             => $safeCustMobile,
+                                'branch_id'          => $primaryBranchId,
+                                'team_id'            => $primaryTeamId,
+                                'lead_title'         => 'Call Inquiry - ' . $customerName,
+                                'assigned_to'        => $currentUser->id,
+                                'created_by'         => $currentUser->id,
+                                'status'             => 1,
+                                'next_followup_date' => $parsedFollowupYmd,
+                            ]);
+                            $leadId = $newLead->lead_id;
+                        }
+                    }
 
-            $recording = CallRecording::create([
-                'lead_id' => $leadId,
-                'customer_id' => $customerId,
-                'recording_file' => $recordingFilePath,
-                'duration' => $duration,
-                'created_by' => $currentUser->id,
-            ]);
-            $recordingId = $recording->call_id;
-        } elseif ($request->filled('recording_file') && is_string($request->input('recording_file'))) {
-            $rawFileString = trim($request->input('recording_file'));
-            $recordingFilePath = $rawFileString;
+                    if (!empty($followupId)) {
+                        $prevFollowup = Followup::find($followupId);
+                        if ($prevFollowup && in_array(strtolower($prevFollowup->followup_status ?? ''), ['pending', 'open'], true)) {
+                            $prevFollowup->update(['followup_status' => 'Completed']);
+                        }
+                    }
 
-            $recording = CallRecording::create([
-                'lead_id' => $leadId,
-                'customer_id' => $customerId,
-                'recording_file' => $recordingFilePath,
-                'duration' => $duration,
-                'created_by' => $currentUser->id,
-            ]);
-            $recordingId = $recording->call_id;
+                    $fTypePayload = ['followup_type' => $request->input('followup_type', 'Call')];
+                    $this->normalizeCaseInsensitiveEnum($fTypePayload, 'followup_type', [
+                        'call' => 'Call', 'meeting' => 'Meeting', 'email' => 'Email', 'whatsapp' => 'WhatsApp', 'other' => 'Other',
+                    ]);
+                    $followupType = $fTypePayload['followup_type'] ?? 'Call';
+
+                    $fStatusPayload = ['followup_status' => $request->input('followup_status', 'Pending')];
+                    $this->normalizeCaseInsensitiveEnum($fStatusPayload, 'followup_status', [
+                        'pending' => 'Pending', 'open' => 'Pending', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
+                    ]);
+                    $newFollowupStatus = $fStatusPayload['followup_status'] ?? 'Pending';
+
+                    $forwardPayload = ['forward_to' => $request->input('forward_to')];
+                    $this->normalizeNullableFkIds($forwardPayload, ['forward_to']);
+                    $forwardTo = !empty($forwardPayload['forward_to']) && User::where('id', (int) $forwardPayload['forward_to'])->exists()
+                        ? (int) $forwardPayload['forward_to']
+                        : ((!empty($leadId) ? Lead::where('lead_id', $leadId)->value('assigned_to') : null) ?? $currentUser->id);
+
+                    $followupRemarks = $request->input('remarks') ?? $notes ?? null;
+
+                    $newFollowup = Followup::create([
+                        'lead_id'            => (int) $leadId,
+                        'customer_id'        => $customerId,
+                        'followup_type'      => $followupType,
+                        'duration'           => $duration,
+                        'remarks'            => $followupRemarks,
+                        'next_followup_date' => $parsedFollowupDateTime,
+                        'followup_status'    => $newFollowupStatus,
+                        'forward_to'         => $forwardTo,
+                        'created_by'         => $currentUser->id,
+                    ]);
+
+                    if (!empty($leadId) && $parsedFollowupYmd) {
+                        Lead::where('lead_id', $leadId)->update([
+                            'next_followup_date' => $parsedFollowupYmd,
+                        ]);
+                    }
+
+                    $followupId = $newFollowup->followups_id;
+                    $followupCode = "FOL_{$newFollowup->followups_id}";
+                }
+
+                // Handle Audio Recording file upload or file path string
+                $recordingFilePath = null;
+                $recordingId = null;
+
+                if ($request->hasFile('recording_file')) {
+                    $file = $request->file('recording_file');
+                    $fileName = time() . '_' . str_replace(' ', '_', $file->getClientOriginalName());
+                    $destinationPath = public_path('uploads/call_recordings');
+
+                    if (!file_exists($destinationPath)) {
+                        mkdir($destinationPath, 0777, true);
+                    }
+
+                    $file->move($destinationPath, $fileName);
+                    $recordingFilePath = 'uploads/call_recordings/' . $fileName;
+
+                    $recording = CallRecording::create([
+                        'lead_id'        => $leadId,
+                        'customer_id'    => $customerId,
+                        'recording_file' => $recordingFilePath,
+                        'duration'       => $duration,
+                        'created_by'     => $currentUser->id,
+                    ]);
+                    $recordingId = $recording->call_id;
+                } elseif ($request->filled('recording_file') && is_string($request->input('recording_file'))) {
+                    $rawFileString = trim((string) $request->input('recording_file'));
+                    if ($rawFileString !== '' && !in_array(strtolower($rawFileString), ['null', 'undefined'], true)) {
+                        $recordingFilePath = $rawFileString;
+                        $recording = CallRecording::create([
+                            'lead_id'        => $leadId,
+                            'customer_id'    => $customerId,
+                            'recording_file' => $recordingFilePath,
+                            'duration'       => $duration,
+                            'created_by'     => $currentUser->id,
+                        ]);
+                        $recordingId = $recording->call_id;
+                    }
+                }
+
+                return CallLog::create([
+                    'user_id'         => $currentUser->id,
+                    'lead_id'         => $leadId,
+                    'customer_id'     => $customerId,
+                    'customer_code'   => $customerCode ?? (!empty($customerId) ? "CUST_{$customerId}" : null),
+                    'customer_name'   => !empty($customerName) ? $customerName : null,
+                    'followup_id'     => $followupId,
+                    'followup_code'   => $followupCode ?? (!empty($followupId) ? "FOL_{$followupId}" : null),
+                    'followup_date'   => $followupDate,
+                    'phone'           => $safePhone,
+                    'call_type'       => $callType,
+                    'call_source'     => $callSource,
+                    'duration'        => $duration,
+                    'call_start_time' => $startTime,
+                    'call_end_time'   => $endTime,
+                    'call_status'     => $status,
+                    'notes'           => $notes,
+                    'recording_id'    => $recordingId,
+                    'recording_file'  => $recordingFilePath,
+                    'created_at'      => $startTime ? Carbon::parse($startTime, $tz) : Carbon::now($tz),
+                ]);
+            });
+        } catch (\Throwable $e) {
+            Log::error('CallLog API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to record call log: ' . $e->getMessage(),
+            ], 500);
         }
-
-        // Create Call Log record
-        $callLog = CallLog::create([
-            'user_id' => $currentUser->id,
-            'lead_id' => $leadId,
-            'customer_id' => $customerId,
-            'customer_code' => $customerCode ?? (!empty($customerId) ? "CUST_{$customerId}" : null),
-            'customer_name' => !empty($customerName) ? $customerName : null,
-            'followup_id' => $followupId,
-            'followup_code' => $followupCode ?? (!empty($followupId) ? "FOL_{$followupId}" : null),
-            'followup_date' => $followupDate,
-            'phone' => $phoneNumber,
-            'call_type' => $callType,
-            'call_source' => $callSource,
-            'duration' => $duration,
-            'call_start_time' => $startTime,
-            'call_end_time' => $endTime,
-            'call_status' => $status,
-            'notes' => $notes,
-            'recording_id' => $recordingId,
-            'recording_file' => $recordingFilePath,
-            'created_at' => $startTime ? Carbon::parse($startTime) : Carbon::now(),
-        ]);
 
         $formattedData = $this->formatCallLogItem($callLog->fresh(['customer', 'followup', 'recording', 'user']));
 
@@ -711,20 +803,11 @@ class CallLogApiController extends Controller
         }
 
         // Parse date range (supports from_date/to_date, start_date/end_date, or single date)
-        $rawFromDate = $request->input('from_date') ?? $request->input('start_date') ?? $request->input('date') ?? date('Y-m-d');
-        $rawToDate = $request->input('to_date') ?? $request->input('end_date') ?? $request->input('date') ?? date('Y-m-d');
+        $rawFromDate = $request->input('from_date') ?? $request->input('start_date') ?? $request->input('date');
+        $rawToDate = $request->input('to_date') ?? $request->input('end_date') ?? $request->input('date');
 
-        try {
-            $fromDate = Carbon::parse($rawFromDate)->format('Y-m-d');
-        } catch (\Exception $e) {
-            $fromDate = date('Y-m-d');
-        }
-
-        try {
-            $toDate = Carbon::parse($rawToDate)->format('Y-m-d');
-        } catch (\Exception $e) {
-            $toDate = date('Y-m-d');
-        }
+        $fromDate = $this->parseDateYmd($rawFromDate) ?? date('Y-m-d');
+        $toDate = $this->parseDateYmd($rawToDate) ?? date('Y-m-d');
 
         if ($fromDate > $toDate) {
             [$fromDate, $toDate] = [$toDate, $fromDate];
@@ -766,9 +849,6 @@ class CallLogApiController extends Controller
 
         // 2. Summary counts
         $totalCustomers = Customer::forUser($currentUser)->count();
-        if ($totalCustomers === 0) {
-            $totalCustomers = Customer::count();
-        }
 
         // Calls completed (answered / completed calls)
         $answeredCallsCount = $allDateCalls->filter(fn($c) => in_array(strtolower(trim($c->call_status ?? '')), ['answered', 'completed']))->count();
@@ -957,8 +1037,10 @@ class CallLogApiController extends Controller
                 });
             }
         } elseif ($request->filled('from_time') && $request->filled('to_time')) {
-            $fTime = $request->input('from_time');
-            $tTime = $request->input('to_time');
+            $fDt = $this->parseCarbonFlexible($request->input('from_time'));
+            $tDt = $this->parseCarbonFlexible($request->input('to_time'));
+            $fTime = $fDt ? $fDt->format('H:i') : trim((string) $request->input('from_time'));
+            $tTime = $tDt ? $tDt->format('H:i') : trim((string) $request->input('to_time'));
             $callLogs = $callLogs->filter(function ($c) use ($tz, $fTime, $tTime) {
                 $timeObj = ($c->call_start_time ?: $c->created_at)?->copy()->setTimezone($tz);
                 $t = $timeObj ? $timeObj->format('H:i') : '00:00';
@@ -986,7 +1068,15 @@ class CallLogApiController extends Controller
             ->whereDate('date', '<=', $toDate);
 
         if ($request->filled('pending_work_status')) {
-            $pendingWorkQuery->where('status', (int) $request->input('pending_work_status'));
+            $pwPayload = ['status' => $request->input('pending_work_status')];
+            $this->normalizeCaseInsensitiveEnum($pwPayload, 'status', [
+                '0' => 0, 'pending' => 0,
+                '1' => 1, 'process' => 1, 'in process' => 1, 'in_process' => 1,
+                '2' => 2, 'finished' => 2, 'completed' => 2,
+            ]);
+            if (is_numeric($pwPayload['status'])) {
+                $pendingWorkQuery->where('status', (int) $pwPayload['status']);
+            }
         }
 
         $pendingWorksList = $pendingWorkQuery->orderBy('date', 'desc')->orderBy('pending_id', 'desc')->get();

@@ -11,14 +11,16 @@ use App\Models\LeadStage;
 use App\Models\Team;
 use App\Models\User;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 
 class SaleClosedApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Resolve the Sale Closed stage ID dynamically.
@@ -56,47 +58,49 @@ class SaleClosedApiController extends Controller
         $query = Lead::forUser($user)->where('lead_stage_id', $saleClosedStageId);
 
         // 1. Period filter (Daily, Monthly, Yearly, Custom, All)
-        $filterType = strtolower(trim((string)$request->input('filter_type', 'all')));
-        $date       = $request->input('date');
-        $month      = $request->input('month');
+        $filterType = strtolower(trim((string) $request->input('filter_type', 'all')));
+        $date       = $this->parseDateYmd($request->input('date'));
+        $monthMeta  = $this->parseMonthFilter($request->input('month'));
+        $month      = $monthMeta ? $monthMeta['ym'] : null;
         $year       = $request->input('year');
-        $startDate  = $request->input('start_date', $request->input('from_date', $request->input('fromDate')));
-        $endDate    = $request->input('end_date', $request->input('to_date', $request->input('toDate')));
+        $startDate  = $this->parseDateYmd($request->input('start_date', $request->input('from_date', $request->input('fromDate'))));
+        $endDate    = $this->parseDateYmd($request->input('end_date', $request->input('to_date', $request->input('toDate'))));
 
         if ($filterType === 'daily') {
-            $targetDate = !empty($date) ? $date : Carbon::today()->toDateString();
+            $targetDate = $date ?? Carbon::today()->toDateString();
             $query->whereDate('created_at', $targetDate);
         } elseif ($filterType === 'monthly') {
-            $targetMonth = !empty($month) ? $month : Carbon::now()->format('Y-m');
-            [$selYear, $selMonth] = array_pad(explode('-', $targetMonth), 2, null);
-            $query->whereYear('created_at', $selYear ?: date('Y'))
-                  ->whereMonth('created_at', $selMonth ?: date('m'));
+            if ($monthMeta) {
+                $selYear = $monthMeta['year'];
+                $selMonth = $monthMeta['month'];
+            } else {
+                $selYear = is_numeric($year) ? (int) $year : (int) date('Y');
+                $selMonth = (int) date('m');
+            }
+            $query->whereYear('created_at', $selYear)
+                  ->whereMonth('created_at', $selMonth);
         } elseif ($filterType === 'yearly') {
-            $targetYear = !empty($year) ? (int)$year : (int)date('Y');
+            $targetYear = is_numeric($year) && (int) $year > 0 ? (int) $year : (int) date('Y');
             $query->whereYear('created_at', $targetYear);
         } elseif ($filterType === 'custom') {
-            if (!empty($startDate) && !empty($endDate)) {
-                try {
-                    $query->whereBetween('created_at', [
-                        Carbon::parse(trim((string)$startDate))->startOfDay(),
-                        Carbon::parse(trim((string)$endDate))->endOfDay()
-                    ]);
-                } catch (\Throwable $e) {
-                    $query->whereDate('created_at', '>=', $startDate)
-                          ->whereDate('created_at', '<=', $endDate);
+            if ($startDate && $endDate) {
+                if ($startDate > $endDate) {
+                    [$startDate, $endDate] = [$endDate, $startDate];
                 }
-            } elseif (!empty($startDate)) {
+                $query->whereBetween('created_at', [
+                    Carbon::parse($startDate)->startOfDay(),
+                    Carbon::parse($endDate)->endOfDay(),
+                ]);
+            } elseif ($startDate) {
                 $query->whereDate('created_at', '>=', $startDate);
-            } elseif (!empty($endDate)) {
+            } elseif ($endDate) {
                 $query->whereDate('created_at', '<=', $endDate);
             }
         }
 
         // 2. Branch filter (supports primary branch_id column and pivot branch_lead)
         if ($request->filled('branch_id') || $request->filled('branch_ids')) {
-            $rawB = $request->input('branch_ids', $request->input('branch_id'));
-            $bList = is_array($rawB) ? $rawB : explode(',', (string)$rawB);
-            $bList = array_values(array_filter(array_map('intval', $bList)));
+            $bList = $this->normalizeIdArray($request->input('branch_ids', $request->input('branch_id')));
             if (!empty($bList)) {
                 $query->where(function ($bq) use ($bList) {
                     $bq->whereIn('leads.branch_id', $bList)
@@ -109,9 +113,7 @@ class SaleClosedApiController extends Controller
 
         // 3. Team filter (supports primary team_id column and pivot lead_team)
         if ($request->filled('team_id') || $request->filled('team_ids')) {
-            $rawT = $request->input('team_ids', $request->input('team_id'));
-            $tList = is_array($rawT) ? $rawT : explode(',', (string)$rawT);
-            $tList = array_values(array_filter(array_map('intval', $tList)));
+            $tList = $this->normalizeIdArray($request->input('team_ids', $request->input('team_id')));
             if (!empty($tList)) {
                 $query->where(function ($tq) use ($tList) {
                     $tq->whereIn('leads.team_id', $tList)
@@ -123,18 +125,18 @@ class SaleClosedApiController extends Controller
         }
 
         // 4. Assigned staff filter
-        if ($request->filled('assigned_to')) {
-            $query->where('leads.assigned_to', $request->input('assigned_to'));
+        if ($assignedTo = $this->positiveIntFilter($request, 'assigned_to')) {
+            $query->where('leads.assigned_to', $assignedTo);
         }
 
         // 5. Requirement filter
-        if ($request->filled('lead_requirement_id')) {
-            $query->where('leads.lead_requirement_id', $request->input('lead_requirement_id'));
+        if ($leadReqId = $this->positiveIntFilter($request, 'lead_requirement_id')) {
+            $query->where('leads.lead_requirement_id', $leadReqId);
         }
 
         // 6. Source filter
-        if ($request->filled('lead_source_id')) {
-            $query->where('leads.lead_source_id', $request->input('lead_source_id'));
+        if ($leadSourceId = $this->positiveIntFilter($request, 'lead_source_id')) {
+            $query->where('leads.lead_source_id', $leadSourceId);
         }
 
         // 7. Search filter (customer name, mobile, email, lead title)
@@ -215,7 +217,8 @@ class SaleClosedApiController extends Controller
             'creator:id,name,email',
         ])->orderBy('lead_id', 'desc');
 
-        $perPage = (int) $request->input('per_page', 20);
+        $rawPerPage = $request->input('per_page', 20);
+        $perPage = max(1, min((int) (is_numeric($rawPerPage) ? $rawPerPage : 20), 100));
         $returnAll = in_array(strtolower((string)$request->input('all', '')), ['1', 'true', 'yes'], true);
 
         if ($returnAll) {
@@ -342,9 +345,11 @@ class SaleClosedApiController extends Controller
             $teams     = Team::whereIn('id', $teamIds)->where('status', 1)->orderBy('name')->get();
             $staffs    = User::staffOnly()->whereIn('team_id', $teamIds)->where('status', 1)->orderBy('name')->get(['id', 'name', 'email']);
         } else {
-            $branches = $user->branch_id ? Branch::where('id', $user->branch_id)->get() : collect();
-            $teams    = $user->team_id ? Team::where('id', $user->team_id)->get() : collect();
-            $staffs   = collect([$user]);
+            $branchIds = $user->accessibleBranchIds() ?? [];
+            $teamIds   = $user->accessibleTeamIds() ?? [];
+            $branches  = !empty($branchIds) ? Branch::whereIn('id', $branchIds)->where('status', 1)->orderBy('name')->get() : collect();
+            $teams     = !empty($teamIds) ? Team::whereIn('id', $teamIds)->where('status', 1)->orderBy('name')->get() : collect();
+            $staffs    = collect([$user]);
         }
 
         $leadRequirements = LeadRequirement::where('status', 1)->orderBy('name')->get(['lead_requirements_id as id', 'name']);
@@ -386,19 +391,28 @@ class SaleClosedApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $period = $request->input('period', 'monthly');
+        $rawPeriod = $request->input('period', 'monthly');
+        $period = is_scalar($rawPeriod) ? strtolower(trim((string) $rawPeriod)) : 'monthly';
         $validPeriods = ['weekly', 'week', 'monthly', 'month', 'yearly', 'year'];
-        if (!in_array(strtolower($period), $validPeriods)) {
+        if (!in_array($period, $validPeriods, true)) {
             $period = 'monthly';
         }
 
-        $data = Lead::getSaleClosedChartData($user, $period);
+        try {
+            $data = Lead::getSaleClosedChartData($user, $period);
 
-        return response()->json([
-            'status'  => true,
-            'message' => 'Sale closed chart data retrieved successfully.',
-            'period'  => $data['period'],
-            'data'    => $data,
-        ]);
+            return response()->json([
+                'status'  => true,
+                'message' => 'Sale closed chart data retrieved successfully.',
+                'period'  => $data['period'],
+                'data'    => $data,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('SaleClosed chartData error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to load sale closed chart data.',
+            ], 500);
+        }
     }
 }

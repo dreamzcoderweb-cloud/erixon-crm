@@ -9,14 +9,17 @@ use App\Models\Lead;
 use App\Models\User;
 use App\Models\Customer;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class FollowupApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Dedicated endpoint returning all form metadata, options, and defaults for Add/Edit Follow-up in mobile app.
@@ -28,7 +31,10 @@ class FollowupApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'followups.view')) {
+        if (!$this->hasPermission($currentUser, 'followups.view')
+            && !$this->hasPermission($currentUser, 'followups.create')
+            && !$this->hasPermission($currentUser, 'followups.edit')
+        ) {
             return $this->permissionDeniedResponse('Follow-up module');
         }
 
@@ -341,16 +347,14 @@ class FollowupApiController extends Controller
             return $this->permissionDeniedResponse('create Follow-up');
         }
 
-        // 1. Normalize type and status
-        $followupType = $request->input('followup_type', 'Call');
-        $rawStatus = $request->input('followup_status', $request->input('status', 'Pending'));
-        $followupStatus = $this->normalizeStatusValue($rawStatus) ?? 'Pending';
-
-        // 2. Extract and consolidate dynamic custom fields
+        // 1. Extract dynamic custom fields & normalize mobile payload before validation
         $customFieldsInput = $this->extractCustomFieldsPayload($request);
         [$customRules, $customAttributes] = $this->getCustomFieldsRules(false);
+        $payload = $this->normalizeFollowupPayload($request, $customFieldsInput, 'Call', 'Pending');
+        $followupType = $payload['followup_type'];
+        $followupStatus = $payload['followup_status'];
 
-        // 3. Build validation rules
+        // 2. Build validation rules
         $baseRules = [
             'lead_id'            => ['nullable', 'exists:leads,lead_id'],
             'customer_id'        => ['nullable', 'exists:customers,customer_id'],
@@ -379,11 +383,6 @@ class FollowupApiController extends Controller
 
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
-
-        $payload = $request->all();
-        $payload['followup_type'] = $followupType;
-        $payload['followup_status'] = $followupStatus;
-        $payload['custom_fields'] = $customFieldsInput;
 
         $messages = [
             'duration.required' => 'Duration is required when Follow-up Type is Call.',
@@ -419,7 +418,7 @@ class FollowupApiController extends Controller
             ], 422);
         }
 
-        // 4. Validate forward_to staff is not on leave
+        // 3. Validate forward_to staff is not on leave
         if (!empty($validated['forward_to'])) {
             $forwardUser = User::find($validated['forward_to']);
             if ($forwardUser && $forwardUser->is_on_leave) {
@@ -438,36 +437,53 @@ class FollowupApiController extends Controller
             $validated['duration'] = null;
         }
 
-        $processedCustomFields = $this->processCustomFieldsPayload($customFieldsInput);
+        $processedCustomFields = $this->processCustomFieldsPayload($payload['custom_fields']);
+        $nextFollowupDateTime = !empty($validated['next_followup_date'])
+            ? $this->parseDateTimeYmdHis($validated['next_followup_date'])
+            : null;
+        $nextFollowupYmd = !empty($validated['next_followup_date'])
+            ? $this->parseDateYmd($validated['next_followup_date'])
+            : null;
 
-        $followup = Followup::create([
-            'customer_id'        => $customerId,
-            'lead_id'            => $leadId,
-            'followup_type'      => $validated['followup_type'],
-            'duration'           => $validated['duration'],
-            'remarks'            => !empty($validated['remarks']) ? $validated['remarks'] : null,
-            'next_followup_date' => !empty($validated['next_followup_date']) ? $validated['next_followup_date'] : null,
-            'followup_status'    => $followupStatus,
-            'forward_to'         => !empty($validated['forward_to']) ? (int) $validated['forward_to'] : null,
-            'created_by'         => $user ? $user->id : null,
-            'custom_fields'      => !empty($processedCustomFields) ? $processedCustomFields : null,
-        ]);
-
-        // Sync next_followup_date to the Lead model and Customer model
-        if (!empty($validated['next_followup_date'])) {
-            if ($leadId) {
-                Lead::where('lead_id', $leadId)->update([
-                    'next_followup_date' => $validated['next_followup_date'],
+        try {
+            $followup = DB::transaction(function () use ($customerId, $leadId, $validated, $followupStatus, $nextFollowupDateTime, $nextFollowupYmd, $user, $processedCustomFields) {
+                $followup = Followup::create([
+                    'customer_id'        => $customerId,
+                    'lead_id'            => $leadId,
+                    'followup_type'      => $validated['followup_type'],
+                    'duration'           => $validated['duration'] ?? null,
+                    'remarks'            => !empty($validated['remarks']) ? $validated['remarks'] : null,
+                    'next_followup_date' => $nextFollowupDateTime,
+                    'followup_status'    => $followupStatus,
+                    'forward_to'         => !empty($validated['forward_to']) ? (int) $validated['forward_to'] : null,
+                    'created_by'         => $user ? $user->id : null,
+                    'custom_fields'      => !empty($processedCustomFields) ? $processedCustomFields : null,
                 ]);
-            }
-            if ($customerId) {
-                $targetCustomer = Customer::find($customerId);
-                if ($targetCustomer) {
-                    $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
-                    $cFields['followup_date'] = Carbon::parse($validated['next_followup_date'])->format('Y-m-d');
-                    $targetCustomer->update(['custom_fields' => $cFields]);
+
+                if ($nextFollowupYmd) {
+                    if ($leadId) {
+                        Lead::where('lead_id', $leadId)->update([
+                            'next_followup_date' => $nextFollowupYmd,
+                        ]);
+                    }
+                    if ($customerId) {
+                        $targetCustomer = Customer::find($customerId);
+                        if ($targetCustomer) {
+                            $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
+                            $cFields['followup_date'] = $nextFollowupYmd;
+                            $targetCustomer->update(['custom_fields' => $cFields]);
+                        }
+                    }
                 }
-            }
+
+                return $followup;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Followup API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create follow-up: ' . $e->getMessage(),
+            ], 500);
         }
 
         $followup->loadMissing([
@@ -681,25 +697,15 @@ class FollowupApiController extends Controller
             ], 404);
         }
 
-        // 1. Determine followup_type
-        $followupType = $request->input('followup_type', $followup->followup_type);
-
-        // 2. Normalize status if provided
-        $followupStatus = $followup->followup_status;
-        $statusInput = $request->input('followup_status', $request->input('status'));
-        if (!empty($statusInput)) {
-            $norm = $this->normalizeStatusValue($statusInput);
-            if ($norm) {
-                $followupStatus = $norm;
-            }
-        }
-
-        // 3. Extract and merge custom fields
+        // 1. Extract and merge custom fields, then normalize payload before validation
         $existingCustomFields = is_array($followup->custom_fields) ? $followup->custom_fields : [];
         $customFieldsInput = $this->extractCustomFieldsPayload($request);
         $mergedCustomFields = array_merge($existingCustomFields, $customFieldsInput);
+        $payload = $this->normalizeFollowupPayload($request, $mergedCustomFields, $followup->followup_type, $followup->followup_status, false);
+        $followupType = $payload['followup_type'] ?? $followup->followup_type;
+        $followupStatus = $payload['followup_status'] ?? $followup->followup_status;
 
-        // 4. Build validation rules (using 'sometimes' so partial updates work safely)
+        // 2. Build validation rules (using 'sometimes' so partial updates work safely)
         [$customRules, $customAttributes] = $this->getCustomFieldsRules(true);
 
         $baseRules = [
@@ -731,15 +737,6 @@ class FollowupApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
-        $payload = $request->all();
-        if ($request->has('followup_type')) {
-            $payload['followup_type'] = $followupType;
-        }
-        if ($request->has('followup_status') || $request->has('status')) {
-            $payload['followup_status'] = $followupStatus;
-        }
-        $payload['custom_fields'] = $mergedCustomFields;
-
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -751,8 +748,8 @@ class FollowupApiController extends Controller
         }
 
         // Validate forward_to staff is not on leave if changed
-        if ($request->filled('forward_to')) {
-            $forwardUser = User::find($request->input('forward_to'));
+        if (!empty($payload['forward_to'])) {
+            $forwardUser = User::find($payload['forward_to']);
             if ($forwardUser && $forwardUser->is_on_leave) {
                 return response()->json([
                     'status'  => false,
@@ -764,17 +761,17 @@ class FollowupApiController extends Controller
             }
         }
 
-        $processedCustomFields = $this->processCustomFieldsPayload($mergedCustomFields);
+        $processedCustomFields = $this->processCustomFieldsPayload($payload['custom_fields']);
 
         $updateData = [
             'custom_fields' => !empty($processedCustomFields) ? $processedCustomFields : null,
         ];
 
         if ($request->has('lead_id')) {
-            $updateData['lead_id'] = $request->filled('lead_id') ? (int) $request->input('lead_id') : null;
+            $updateData['lead_id'] = !empty($payload['lead_id']) ? (int) $payload['lead_id'] : null;
         }
         if ($request->has('customer_id')) {
-            $updateData['customer_id'] = $request->filled('customer_id') ? (int) $request->input('customer_id') : null;
+            $updateData['customer_id'] = !empty($payload['customer_id']) ? (int) $payload['customer_id'] : null;
         }
         if (empty($updateData['customer_id']) && !empty($updateData['lead_id'])) {
             $lead = Lead::find($updateData['lead_id']);
@@ -789,38 +786,54 @@ class FollowupApiController extends Controller
             }
         }
         if ($request->has('duration') && $followupType === 'Call') {
-            $updateData['duration'] = $request->input('duration');
+            $updateData['duration'] = $payload['duration'] ?? null;
         }
         if ($request->has('remarks')) {
-            $updateData['remarks'] = $request->input('remarks');
+            $updateData['remarks'] = $payload['remarks'] ?? null;
         }
+        $nextFollowupYmd = null;
         if ($request->has('next_followup_date')) {
-            $updateData['next_followup_date'] = $request->input('next_followup_date');
+            $updateData['next_followup_date'] = !empty($payload['next_followup_date'])
+                ? $this->parseDateTimeYmdHis($payload['next_followup_date'])
+                : null;
+            $nextFollowupYmd = !empty($payload['next_followup_date'])
+                ? $this->parseDateYmd($payload['next_followup_date'])
+                : null;
         }
         if ($request->has('followup_status') || $request->has('status')) {
             $updateData['followup_status'] = $followupStatus;
         }
         if ($request->has('forward_to')) {
-            $updateData['forward_to'] = $request->filled('forward_to') ? (int) $request->input('forward_to') : null;
+            $updateData['forward_to'] = !empty($payload['forward_to']) ? (int) $payload['forward_to'] : null;
         }
 
-        $followup->update($updateData);
+        try {
+            DB::transaction(function () use ($followup, $updateData, $nextFollowupYmd) {
+                $followup->update($updateData);
 
-        // Sync next_followup_date to the Lead model and Customer model
-        $targetLeadId = array_key_exists('lead_id', $updateData) ? $updateData['lead_id'] : $followup->lead_id;
-        if (!empty($updateData['next_followup_date']) && $targetLeadId) {
-            Lead::where('lead_id', $targetLeadId)->update([
-                'next_followup_date' => $updateData['next_followup_date'],
-            ]);
-        }
-        $targetCustomerId = array_key_exists('customer_id', $updateData) ? $updateData['customer_id'] : $followup->customer_id;
-        if (!empty($updateData['next_followup_date']) && $targetCustomerId) {
-            $targetCustomer = Customer::find($targetCustomerId);
-            if ($targetCustomer) {
-                $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
-                $cFields['followup_date'] = Carbon::parse($updateData['next_followup_date'])->format('Y-m-d');
-                $targetCustomer->update(['custom_fields' => $cFields]);
-            }
+                $targetLeadId = array_key_exists('lead_id', $updateData) ? $updateData['lead_id'] : $followup->lead_id;
+                if ($nextFollowupYmd && $targetLeadId) {
+                    Lead::where('lead_id', $targetLeadId)->update([
+                        'next_followup_date' => $nextFollowupYmd,
+                    ]);
+                }
+
+                $targetCustomerId = array_key_exists('customer_id', $updateData) ? $updateData['customer_id'] : $followup->customer_id;
+                if ($nextFollowupYmd && $targetCustomerId) {
+                    $targetCustomer = Customer::find($targetCustomerId);
+                    if ($targetCustomer) {
+                        $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
+                        $cFields['followup_date'] = $nextFollowupYmd;
+                        $targetCustomer->update(['custom_fields' => $cFields]);
+                    }
+                }
+            });
+        } catch (\Throwable $e) {
+            Log::error('Followup API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update follow-up: ' . $e->getMessage(),
+            ], 500);
         }
 
         $followup->loadMissing([
@@ -1138,5 +1151,58 @@ class FollowupApiController extends Controller
                 'sort_order'    => (int) ($cf->sort_order ?? 0),
             ];
         })->values();
+    }
+
+    /**
+     * Normalize mobile app follow-up payloads for store and update.
+     */
+    private function normalizeFollowupPayload(
+        Request $request,
+        array $customFields,
+        string $defaultType = 'Call',
+        string $defaultStatus = 'Pending',
+        bool $applyDefaults = true
+    ): array {
+        $payload = $request->all();
+
+        $this->normalizeNullableFkIds($payload, ['lead_id', 'customer_id', 'forward_to']);
+        $this->normalizeNullableScalars($payload, ['duration', 'remarks']);
+        $this->normalizeDateFields($payload, ['next_followup_date'], true);
+
+        if ($applyDefaults && (!array_key_exists('followup_type', $payload) || $payload['followup_type'] === null || $payload['followup_type'] === '')) {
+            $payload['followup_type'] = $defaultType;
+        }
+        $this->normalizeCaseInsensitiveEnum($payload, 'followup_type', [
+            'call'     => 'Call',
+            'meeting'  => 'Meeting',
+            'email'    => 'Email',
+            'whatsapp' => 'WhatsApp',
+            'other'    => 'Other',
+        ]);
+
+        if (!array_key_exists('followup_status', $payload) && array_key_exists('status', $payload)) {
+            $payload['followup_status'] = $payload['status'];
+        }
+        if ($applyDefaults && (!array_key_exists('followup_status', $payload) || $payload['followup_status'] === null || $payload['followup_status'] === '')) {
+            $payload['followup_status'] = $defaultStatus;
+        }
+        $this->normalizeCaseInsensitiveEnum($payload, 'followup_status', [
+            'pending'   => 'Pending',
+            'open'      => 'Pending',
+            'completed' => 'Completed',
+            'done'      => 'Completed',
+            'closed'    => 'Completed',
+            'cancelled' => 'Cancelled',
+            'canceled'  => 'Cancelled',
+        ]);
+
+        $dateFields = FollowupCustomField::where('status', 1)
+            ->where('field_type', 'Date')
+            ->pluck('field_name')
+            ->all();
+        $payload['custom_fields'] = $customFields;
+        $this->normalizeCustomFieldDateValues($payload, $dateFields);
+
+        return $payload;
     }
 }

@@ -245,9 +245,13 @@ class User extends Authenticatable
         $ids = array_merge($ids, $managedIds);
 
         $pivotIds = \Illuminate\Support\Facades\DB::table('branch_user')->where('user_id', $this->id)->pluck('branch_id')->all();
-        $ids = array_merge($ids, $pivotIds);
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_merge($ids, $pivotIds)), fn (int $id) => $id > 0)));
 
-        return array_values(array_unique(array_filter($ids)));
+        if (empty($ids)) {
+            return [];
+        }
+
+        return Branch::whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**
@@ -265,7 +269,7 @@ class User extends Authenticatable
         if ($this->isBranchManager()) {
             $branchIds = $this->accessibleBranchIds();
             if (!empty($branchIds)) {
-                return Team::whereIn('branch_id', $branchIds)->pluck('id')->all();
+                return Team::whereIn('branch_id', $branchIds)->pluck('id')->map(fn ($id) => (int) $id)->all();
             }
         }
 
@@ -278,9 +282,13 @@ class User extends Authenticatable
         $ids = array_merge($ids, $ledIds);
 
         $pivotIds = \Illuminate\Support\Facades\DB::table('team_user')->where('user_id', $this->id)->pluck('team_id')->all();
-        $ids = array_merge($ids, $pivotIds);
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_merge($ids, $pivotIds)), fn (int $id) => $id > 0)));
 
-        return array_values(array_unique(array_filter($ids)));
+        if (empty($ids)) {
+            return [];
+        }
+
+        return Team::whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Models\ProposalItem;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\Validator;
 
 class ProposalApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Get Sales Manager / Staff dropdown options formatted for mobile API.
@@ -83,7 +84,10 @@ class ProposalApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+        if (!$this->hasPermission($currentUser, 'proposals.view')
+            && !$this->hasPermission($currentUser, 'proposals.create')
+            && !$this->hasPermission($currentUser, 'proposals.edit')
+        ) {
             return $this->permissionDeniedResponse('Proposal module');
         }
 
@@ -167,7 +171,10 @@ class ProposalApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+        if (!$this->hasPermission($currentUser, 'proposals.view')
+            && !$this->hasPermission($currentUser, 'proposals.create')
+            && !$this->hasPermission($currentUser, 'proposals.edit')
+        ) {
             return $this->permissionDeniedResponse('Proposal module');
         }
 
@@ -237,7 +244,10 @@ class ProposalApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+        if (!$this->hasPermission($currentUser, 'proposals.view')
+            && !$this->hasPermission($currentUser, 'proposals.create')
+            && !$this->hasPermission($currentUser, 'proposals.edit')
+        ) {
             return $this->permissionDeniedResponse('Proposal module');
         }
 
@@ -279,7 +289,10 @@ class ProposalApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+        if (!$this->hasPermission($currentUser, 'proposals.view')
+            && !$this->hasPermission($currentUser, 'proposals.create')
+            && !$this->hasPermission($currentUser, 'proposals.edit')
+        ) {
             return $this->permissionDeniedResponse('Proposal module');
         }
 
@@ -482,16 +495,60 @@ class ProposalApiController extends Controller
      */
     private function validateProposalInput(Request $request)
     {
-        $itemsInput = $request->input('items', []);
+        $payload = $request->all();
+        $itemsInput = $payload['items'] ?? [];
         if (is_string($itemsInput)) {
             $decoded = json_decode($itemsInput, true);
             $itemsInput = is_array($decoded) ? $decoded : [];
+        } elseif (!is_array($itemsInput)) {
+            $itemsInput = [];
         }
-        $request->merge(['items' => $itemsInput]);
 
-        return Validator::make($request->all(), [
+        foreach ($itemsInput as $idx => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            foreach (['package', 'product_package', 'price', 'subtotal', 'tax_percentage', 'tax_amount', 'amount'] as $numKey) {
+                if (array_key_exists($numKey, $item) && is_string($item[$numKey])) {
+                    $cleaned = trim(str_replace(',', '', $item[$numKey]));
+                    $itemsInput[$idx][$numKey] = ($cleaned === '' || strtolower($cleaned) === 'null') ? null : $cleaned;
+                }
+            }
+        }
+        $payload['items'] = $itemsInput;
+
+        $this->normalizeNullableFkIds($payload, ['customer_id', 'sales_manager_id', 'lead_requirement_id']);
+        $this->normalizeNullableScalars($payload, [
+            'customer_name',
+            'customer_mobile',
+            'customer_email',
+            'email',
+            'sales_manager_name',
+            'sales_manager_mobile',
+            'notes',
+        ]);
+        $this->normalizeCaseInsensitiveEnum($payload, 'customer_type', [
+            'user'     => 'user',
+            'customer' => 'user',
+            'reseller' => 'reseller',
+            'partner'  => 'reseller',
+            'company'  => 'reseller',
+        ]);
+        $this->normalizeCaseInsensitiveEnum($payload, 'status', [
+            'active'    => 'Active',
+            'open'      => 'Active',
+            '1'         => 'Active',
+            'inactive'  => 'Inactive',
+            'closed'    => 'Inactive',
+            '0'         => 'Inactive',
+            'converted' => 'Converted',
+            'cancelled' => 'Cancelled',
+            'canceled'  => 'Cancelled',
+        ]);
+
+        return Validator::make($payload, [
             'customer_name'           => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
-            'customer_type'           => ['nullable', 'string', 'max:50'],
+            'customer_type'           => ['nullable', 'string', 'in:user,reseller'],
             'customer_mobile'         => ['required_without:customer_id', 'nullable', 'string', 'max:20'],
             'customer_email'          => ['nullable', 'email', 'max:255'],
             'email'                   => ['nullable', 'email', 'max:255'],
@@ -502,7 +559,7 @@ class ProposalApiController extends Controller
             'sales_manager_name'      => ['nullable', 'string', 'max:255'],
             'sales_manager_mobile'    => ['nullable', 'string', 'max:20'],
             'notes'                   => ['nullable', 'string'],
-            'status'                  => ['nullable', 'string', 'max:30'],
+            'status'                  => ['nullable', 'string', 'in:Active,Inactive,Converted,Cancelled'],
             'items'                   => ['required', 'array', 'min:1'],
             'items.*.package'         => ['nullable', 'numeric', 'min:0'],
             'items.*.product_package' => ['nullable'],
@@ -685,7 +742,10 @@ class ProposalApiController extends Controller
         if (!$currentUser) {
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
-        if (!$this->hasPermission($currentUser, 'proposals.view')) {
+        if (!$this->hasPermission($currentUser, 'proposals.view')
+            && !$this->hasPermission($currentUser, 'proposals.create')
+            && !$this->hasPermission($currentUser, 'proposals.edit')
+        ) {
             return $this->permissionDeniedResponse('Proposal module');
         }
 
@@ -752,7 +812,7 @@ class ProposalApiController extends Controller
             return $this->permissionDeniedResponse('edit Proposal');
         }
 
-        $proposal = Proposal::find($id);
+        $proposal = Proposal::forUser($currentUser)->find($id);
         if (!$proposal) {
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
@@ -761,7 +821,7 @@ class ProposalApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
@@ -775,7 +835,13 @@ class ProposalApiController extends Controller
             ], 422);
         }
 
-        $reqMeta = $this->resolveRequirementsMetadata($request);
+        $hasRequirements = $request->has('lead_requirement_id') || $request->has('lead_requirement_ids');
+        $reqMeta = $hasRequirements
+            ? $this->resolveRequirementsMetadata($request)
+            : [
+                'primary_id' => $proposal->lead_requirement_id,
+                'names'      => $proposal->lead_requirement_name,
+            ];
         $computed = $this->prepareItemsAndTotals($validated['items']);
 
         DB::beginTransaction();
@@ -791,8 +857,8 @@ class ProposalApiController extends Controller
                 'sales_manager_id'       => $party['sales_manager_id'],
                 'sales_manager_name'     => $party['sales_manager_name'],
                 'sales_manager_mobile'   => $party['sales_manager_mobile'],
-                'notes'                  => $validated['notes'] ?? null,
-                'status'                 => $validated['status'] ?? $proposal->status,
+                'notes'                  => $request->has('notes') ? ($validated['notes'] ?? null) : $proposal->notes,
+                'status'                 => !empty($validated['status']) ? $validated['status'] : $proposal->status,
                 'subtotal'               => $computed['subtotal'],
                 'total_tax'              => $computed['total_tax'],
                 'total_amount'           => $computed['total_amount'],

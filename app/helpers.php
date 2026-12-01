@@ -78,6 +78,72 @@ if (!function_exists('proposal_logo')) {
         return company_logo($default);
     }
 }
+
+if (!function_exists('pdf_logo_data_uri')) {
+    /**
+     * Resolve proposal_logo (falling back to company logo) as an inline base64 data URI
+     * so DomPDF renders it reliably on both local and live servers without HTTP loopback issues.
+     */
+    function pdf_logo_data_uri(?string $overridePath = null): ?string
+    {
+        $candidates = array_filter([
+            $overridePath,
+            general_setting('proposal_logo'),
+            general_setting('logo'),
+        ]);
+
+        foreach ($candidates as $raw) {
+            $raw = trim((string) $raw);
+            if ($raw === '') {
+                continue;
+            }
+
+            // If full URL was stored, extract path segment for local file resolution
+            if (filter_var($raw, FILTER_VALIDATE_URL)) {
+                $urlPath = (string) parse_url($raw, PHP_URL_PATH);
+                if ($pos = strpos($urlPath, '/uploads/')) {
+                    $raw = substr($urlPath, $pos + 1);
+                } elseif ($pos = strpos($urlPath, '/assets/')) {
+                    $raw = substr($urlPath, $pos + 1);
+                }
+            }
+
+            $clean = ltrim(str_replace('\\', '/', $raw), '/');
+            if (str_starts_with($clean, 'public/')) {
+                $clean = substr($clean, 7);
+            }
+
+            $pathsToTry = array_unique([
+                public_path($clean),
+                base_path('public/' . $clean),
+                base_path($clean),
+            ]);
+
+            foreach ($pathsToTry as $fullPath) {
+                if (is_file($fullPath) && is_readable($fullPath)) {
+                    $bytes = @file_get_contents($fullPath);
+                    if ($bytes === false || $bytes === '') {
+                        continue;
+                    }
+
+                    $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
+                    $mime = match ($ext) {
+                        'jpg', 'jpeg' => 'image/jpeg',
+                        'png'         => 'image/png',
+                        'gif'         => 'image/gif',
+                        'webp'        => 'image/webp',
+                        'svg'         => 'image/svg+xml',
+                        default       => (@mime_content_type($fullPath) ?: 'image/png'),
+                    };
+
+                    return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+                }
+            }
+        }
+
+        return proposal_logo() ?: company_logo();
+    }
+}
 if (!function_exists('theme_color')) {
     function theme_color($default = '#00b2a9')
     {

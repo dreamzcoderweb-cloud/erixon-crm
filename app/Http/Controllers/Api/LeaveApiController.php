@@ -12,6 +12,7 @@ use App\Notifications\LeaveRequestRejected;
 use App\Notifications\LeaveRequestSubmitted;
 use App\Services\LeaveApprovalService;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use App\Traits\SendsPushNotifications;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\Validator;
 
 class LeaveApiController extends Controller
 {
-    use HasApiPermissionCheck, SendsPushNotifications;
+    use HasApiPermissionCheck, NormalizesApiPayload, SendsPushNotifications;
 
     /**
      * Dedicated endpoint returning all form metadata, options, and defaults for "Apply Leave Request" in mobile app.
@@ -65,8 +66,9 @@ class LeaveApiController extends Controller
         $todayFormatted = Carbon::today()->format('d-m-Y');
 
         $canCreate  = !$isTemporary && ($this->hasPermission($currentUser, 'leaves.create'));
-        $canApprove = $currentUser->isAdmin() || $isSuperAdmin;
-        $canDelete  = $currentUser->isAdmin() || $isSuperAdmin;
+        $isTeamLeader = \App\Models\Team::where('leader_id', $currentUser->id)->exists() || $currentUser->isTeamLeader();
+        $canApprove = $currentUser->isAdmin() || $isSuperAdmin || $currentUser->isHr() || $currentUser->isMd() || $isTeamLeader;
+        $canDelete  = $currentUser->can('leaves.delete') || $currentUser->isAdmin() || $isSuperAdmin;
 
         return response()->json([
             'status'  => true,
@@ -272,7 +274,12 @@ class LeaveApiController extends Controller
             return $this->permissionDeniedResponse('create Leave request');
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['user_id']);
+        $this->normalizeNullableScalars($payload, ['leave_type', 'reason']);
+        $this->normalizeDateFields($payload, ['from_date', 'to_date']);
+
+        $validator = Validator::make($payload, [
             'user_id'        => ['nullable', 'exists:users,id'],
             'from_date'      => ['required', 'date'],
             'to_date'        => ['required', 'date', 'after_or_equal:from_date'],
@@ -284,7 +291,7 @@ class LeaveApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
@@ -322,25 +329,36 @@ class LeaveApiController extends Controller
         $approvalService = app(LeaveApprovalService::class);
         $stageInfo = $approvalService->determineInitialStage($targetUser);
 
-        $leave = LeaveRequest::create([
-            'user_id'        => $targetUserId,
-            'from_date'      => $validated['from_date'],
-            'to_date'        => $validated['to_date'],
-            'number_of_days' => $validated['number_of_days'],
-            'leave_type'     => $validated['leave_type'],
-            'reason'         => $validated['reason'] ?? null,
-            'approval_stage' => $stageInfo['approval_stage'],
-            'status'         => $stageInfo['status'],
-        ]);
+        $fromDateYmd = $this->parseDateYmd($validated['from_date']) ?? $validated['from_date'];
+        $toDateYmd   = $this->parseDateYmd($validated['to_date']) ?? $validated['to_date'];
 
-        // Dispatch notifications according to workflow stage
-        $approvalService->notifyOnSubmit($leave, $targetUser);
+        try {
+            $leave = LeaveRequest::create([
+                'user_id'        => $targetUserId,
+                'from_date'      => $fromDateYmd,
+                'to_date'        => $toDateYmd,
+                'number_of_days' => $validated['number_of_days'],
+                'leave_type'     => $validated['leave_type'],
+                'reason'         => $validated['reason'] ?? null,
+                'approval_stage' => $stageInfo['approval_stage'],
+                'status'         => $stageInfo['status'],
+            ]);
+
+            // Dispatch notifications according to workflow stage
+            $approvalService->notifyOnSubmit($leave, $targetUser);
+        } catch (\Throwable $e) {
+            Log::error('LeaveApiController store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to submit leave request: ' . $e->getMessage(),
+            ], 500);
+        }
 
         // Leave quota check
         try {
             $allowedLeaveDays = (float) ($targetUser->available_leave_count ?? 0);
             if ($allowedLeaveDays > 0) {
-                $month = Carbon::parse($validated['from_date']);
+                $month = Carbon::parse($fromDateYmd);
                 $usedLeaveDays = (float) LeaveRequest::where('user_id', $targetUser->id)
                     ->whereIn('status', ['Approved', 'Pending', 'Pending TL Approval', 'Pending HR Approval', 'Pending MD Approval'])
                     ->whereDate('from_date', '<=', $month->copy()->endOfMonth())
@@ -369,12 +387,12 @@ class LeaveApiController extends Controller
         }
 
         $leave->load(['user:id,name,email,profile_image', 'approver:id,name,email']);
-        $canApprove = $currentUser->isAdmin() || $currentUser->isSuperAdmin();
-        $canDelete  = $currentUser->isAdmin() || $currentUser->isSuperAdmin();
+        $canApprove = $approvalService->canUserApprove($currentUser, $leave);
+        $canDelete  = $currentUser->can('leaves.delete') || $currentUser->isAdmin() || $currentUser->isSuperAdmin();
 
         return response()->json([
             'status'  => true,
-            'message' => 'Leave request submitted successfully (Status: Pending).',
+            'message' => "Leave request submitted successfully (Status: {$leave->status}).",
             'data'    => $this->formatLeaveRecord($leave, $currentUser, $canApprove, $canDelete),
         ], 201);
     }
@@ -443,7 +461,21 @@ class LeaveApiController extends Controller
             ], 403);
         }
 
-        $result = $approvalService->approveStage($currentUser, $leave, $request->input('admin_remarks'));
+        $rawRemarks = $request->input('admin_remarks') ?? $request->input('remarks');
+        $remarks = is_scalar($rawRemarks) ? trim((string) $rawRemarks) : null;
+        if ($remarks === '' || (is_string($remarks) && strtolower($remarks) === 'null')) {
+            $remarks = null;
+        }
+
+        try {
+            $result = $approvalService->approveStage($currentUser, $leave, $remarks);
+        } catch (\Throwable $e) {
+            Log::error('LeaveApiController approve error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to approve leave request: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $leave->load(['user:id,name,email,profile_image,team_id,designation', 'approver:id,name,email']);
         $canApprove = $approvalService->canUserApprove($currentUser, $leave);
@@ -480,7 +512,21 @@ class LeaveApiController extends Controller
             ], 403);
         }
 
-        $result = $approvalService->rejectStage($currentUser, $leave, $request->input('admin_remarks'));
+        $rawRemarks = $request->input('admin_remarks') ?? $request->input('remarks');
+        $remarks = is_scalar($rawRemarks) ? trim((string) $rawRemarks) : null;
+        if ($remarks === '' || (is_string($remarks) && strtolower($remarks) === 'null')) {
+            $remarks = null;
+        }
+
+        try {
+            $result = $approvalService->rejectStage($currentUser, $leave, $remarks);
+        } catch (\Throwable $e) {
+            Log::error('LeaveApiController reject error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to reject leave request: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $leave->load(['user:id,name,email,profile_image,team_id,designation', 'approver:id,name,email']);
         $canApprove = false;

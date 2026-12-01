@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\DailyLearning;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class DailyLearningApiController extends Controller
 {
+    use NormalizesApiPayload;
     /**
      * List daily learnings for the authenticated staff.
      * GET /api/v1/daily-learnings
@@ -25,21 +28,20 @@ class DailyLearningApiController extends Controller
         $query = DailyLearning::forUser($user)->with('user:id,name,email,mobile_number');
 
         // Allow Admin to filter by specific staff user_id
-        if ($request->filled('staff_id') && ($user->isAdmin() || $user->isSuperAdmin())) {
-            $query->where('user_id', $request->input('staff_id'));
+        $staffId = $this->positiveIntFilter($request, 'staff_id');
+        if ($staffId && ($user->isAdmin() || $user->isSuperAdmin())) {
+            $query->where('user_id', $staffId);
         }
 
         // Date filter
-        if ($request->filled('date')) {
-            $query->whereDate('date', $request->input('date'));
+        if ($date = $this->parseDateYmd($request->input('date'))) {
+            $query->whereDate('date', $date);
         }
-
-        if ($request->filled('from_date')) {
-            $query->whereDate('date', '>=', $request->input('from_date'));
+        if ($fromDate = $this->parseDateYmd($request->input('from_date'))) {
+            $query->whereDate('date', '>=', $fromDate);
         }
-
-        if ($request->filled('to_date')) {
-            $query->whereDate('date', '<=', $request->input('to_date'));
+        if ($toDate = $this->parseDateYmd($request->input('to_date'))) {
+            $query->whereDate('date', '<=', $toDate);
         }
 
         $list = $query->orderBy('date', 'desc')->orderBy('daily_learning_id', 'desc')->get();
@@ -62,7 +64,11 @@ class DailyLearningApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableScalars($payload, ['notes']);
+        $this->normalizeDateFields($payload, ['date']);
+
+        $validator = Validator::make($payload, [
             'notes' => ['required', 'string'],
             'date'  => ['nullable', 'date'],
         ]);
@@ -70,20 +76,28 @@ class DailyLearningApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
-        $date = $request->filled('date')
-            ? Carbon::parse($request->input('date'))->toDateString()
+        $date = !empty($payload['date'])
+            ? ($this->parseDateYmd($payload['date']) ?? Carbon::today()->toDateString())
             : Carbon::today()->toDateString();
 
-        $item = DailyLearning::create([
-            'user_id' => $user->id,
-            'date'    => $date,
-            'notes'   => $request->input('notes'),
-        ]);
+        try {
+            $item = DailyLearning::create([
+                'user_id' => $user->id,
+                'date'    => $date,
+                'notes'   => $payload['notes'],
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('DailyLearning API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create daily learning: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $item->load('user:id,name,email,mobile_number');
 
@@ -132,7 +146,11 @@ class DailyLearningApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Daily learning not found.'], 404);
         }
 
-        $validator = Validator::make($request->all(), [
+        $payload = $request->all();
+        $this->normalizeNullableScalars($payload, ['notes']);
+        $this->normalizeDateFields($payload, ['date']);
+
+        $validator = Validator::make($payload, [
             'notes' => ['nullable', 'string'],
             'date'  => ['nullable', 'date'],
         ]);
@@ -140,19 +158,27 @@ class DailyLearningApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
-        if ($request->filled('notes')) {
-            $item->notes = $request->input('notes');
+        if (array_key_exists('notes', $payload) && $payload['notes'] !== null) {
+            $item->notes = $payload['notes'];
         }
-        if ($request->filled('date')) {
-            $item->date = Carbon::parse($request->input('date'))->toDateString();
+        if (!empty($payload['date'])) {
+            $item->date = $this->parseDateYmd($payload['date']) ?? $item->date;
         }
 
-        $item->save();
+        try {
+            $item->save();
+        } catch (\Throwable $e) {
+            Log::error('DailyLearning API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update daily learning: ' . $e->getMessage(),
+            ], 500);
+        }
         $item->load('user:id,name,email,mobile_number');
 
         return response()->json([

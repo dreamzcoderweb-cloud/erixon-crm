@@ -90,12 +90,12 @@ class LeaveApprovalService
      */
     public function canUserApprove(User $user, LeaveRequest $leave): bool
     {
-        if ($user->isSuperAdmin() || $user->id === 1) {
-            return true;
+        if (in_array($leave->status, ['Approved', 'Rejected'], true)) {
+            return false;
         }
 
-        if (in_array($leave->status, ['Approved', 'Rejected'])) {
-            return false;
+        if ($user->isSuperAdmin() || $user->id === 1) {
+            return true;
         }
 
         $applicant = $leave->user;

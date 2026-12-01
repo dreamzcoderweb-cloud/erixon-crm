@@ -10,21 +10,24 @@ use App\Models\Lead;
 use App\Models\LeadRequirement;
 use App\Models\LeadSetting;
 use App\Models\LeadSource;
+use App\Models\LeadStage;
 use App\Models\User;
 use App\Notifications\CreditRequestApprovedByAdmin;
 use App\Notifications\CreditRequestApprovedByProductManager;
 use App\Notifications\CreditRequestCreatedNotification;
 use App\Traits\HasApiPermissionCheck;
+use App\Traits\NormalizesApiPayload;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class CreditRequestApiController extends Controller
 {
-    use HasApiPermissionCheck;
+    use HasApiPermissionCheck, NormalizesApiPayload;
 
     /**
      * Dedicated endpoint returning all form metadata, options, and defaults for Add/Edit Credit Request.
@@ -41,21 +44,29 @@ class CreditRequestApiController extends Controller
             return $this->permissionDeniedResponse('Credit Request module');
         }
 
-        // Active Customers list
+        // Active Sale Closed Customers list (resolve stage dynamically so fresh/re-seeded DBs work)
+        $saleClosedStageIds = LeadStage::whereRaw("LOWER(name) LIKE '%sale%' AND LOWER(name) LIKE '%close%'")
+            ->pluck('lead_stage_id')
+            ->all();
+
         $customerQuery = Customer::query();
         if ($currentUser && !$currentUser->isAdmin() && !$currentUser->isSuperAdmin()) {
             $customerQuery->forUser($currentUser);
         }
-        $customers = $customerQuery->where('status', 1)
-            ->where(function ($q) {
-                $q->where('lead_stage_id', 6)
-                  ->orWhereHas('leads', function ($lq) {
-                      $lq->where('lead_stage_id', 6);
+        $customerQuery->where('status', 1);
+        if (!empty($saleClosedStageIds)) {
+            $customerQuery->where(function ($q) use ($saleClosedStageIds) {
+                $q->whereIn('lead_stage_id', $saleClosedStageIds)
+                  ->orWhereHas('leads', function ($lq) use ($saleClosedStageIds) {
+                      $lq->whereIn('lead_stage_id', $saleClosedStageIds);
                   });
-            })
+            });
+        }
+
+        $customers = $customerQuery
             ->orderBy('name', 'asc')
             ->get(['customer_id', 'name', 'mobile', 'email', 'credit_balance', 'lead_stage_id'])
-            ->map(function ($c) {
+            ->map(function ($c) use ($saleClosedStageIds) {
                 $phoneSuffix = !empty($c->mobile) ? " ({$c->mobile})" : "";
                 return [
                     'id'             => (int) $c->customer_id,
@@ -64,7 +75,7 @@ class CreditRequestApiController extends Controller
                     'name'           => $c->name,
                     'mobile'         => $c->mobile,
                     'email'          => $c->email,
-                    'lead_stage_id'  => $c->lead_stage_id ? (int) $c->lead_stage_id : 6,
+                    'lead_stage_id'  => $c->lead_stage_id ? (int) $c->lead_stage_id : ($saleClosedStageIds[0] ?? null),
                     'credit_balance' => (float) ($c->credit_balance ?? 0),
                     'label'          => $c->name . $phoneSuffix,
                 ];
@@ -405,10 +416,13 @@ class CreditRequestApiController extends Controller
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
         $rules = array_merge($rules, $cfRules);
 
-        $customer = Customer::find($request->input('customer_id'));
-        $customFieldsData = $this->extractCustomFieldsPayload($request, $customer);
-
         $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['customer_id', 'lead_source_id', 'lead_requirement_id', 'lead_id']);
+        $this->normalizeNullableScalars($payload, ['phone', 'email', 'credit_amount']);
+
+        $resolvedCustomerId = !empty($payload['customer_id']) ? (int) $payload['customer_id'] : null;
+        $customer = $resolvedCustomerId ? Customer::forUser($currentUser)->find($resolvedCustomerId) : null;
+        $customFieldsData = $this->extractCustomFieldsPayload($request, $customer);
         $payload['custom_fields'] = $customFieldsData;
 
         $validator = Validator::make($payload, $rules);
@@ -420,12 +434,18 @@ class CreditRequestApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
 
         $validated = $validator->validated();
+        if (!$customer) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Selected customer is not accessible or does not exist.',
+            ], 404);
+        }
 
         // Normalize is_estimate flag
         $isEstimate = false;
@@ -433,20 +453,26 @@ class CreditRequestApiController extends Controller
             $isEstimate = in_array(strtolower((string) $validated['is_estimate']), ['1', 'true', 'yes'], true);
         }
 
-        $creditRequest = CreditRequest::create([
-            'customer_id'         => $validated['customer_id'],
-            'lead_id'             => $validated['lead_id'] ?? null,
-            'lead_source_id'      => $validated['lead_source_id'] ?? null,
-            'lead_requirement_id' => $validated['lead_requirement_id'] ?? null,
-            'credit_amount'       => $validated['credit_amount'],
-            'is_estimate'         => $isEstimate,
-            'username'            => !empty($validated['username']) ? $validated['username'] : ($customer->name ?? null),
-            'phone'               => !empty($validated['phone']) ? $validated['phone'] : ($customer->mobile ?? null),
-            'email'               => !empty($validated['email']) ? $validated['email'] : ($customer->email ?? null),
-            'status'              => 'Pending Admin Approval',
-            'requested_by'        => $currentUser->id,
-            'custom_fields'       => $customFieldsData,
-        ]);
+        try {
+            $creditRequest = CreditRequest::create([
+                'customer_id'         => (int) $validated['customer_id'],
+                'lead_source_id'      => !empty($validated['lead_source_id']) ? (int) $validated['lead_source_id'] : null,
+                'lead_requirement_id' => !empty($validated['lead_requirement_id']) ? (int) $validated['lead_requirement_id'] : null,
+                'credit_amount'       => $validated['credit_amount'],
+                'is_estimate'         => $isEstimate,
+                'phone'               => !empty($validated['phone']) ? $validated['phone'] : ($customer->mobile ?? null),
+                'email'               => !empty($validated['email']) ? $validated['email'] : ($customer->email ?? null),
+                'status'              => 'Pending Admin Approval',
+                'requested_by'        => $currentUser->id,
+                'custom_fields'       => $customFieldsData,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('CreditRequest API store error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to create credit request: ' . $e->getMessage(),
+            ], 500);
+        }
 
         $creditRequest->loadMissing([
             'customer:customer_id,name,mobile,email,credit_balance',
@@ -596,7 +622,7 @@ class CreditRequestApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if (!$this->hasPermission($currentUser, 'credit-requests.create')) {
+        if (!$this->hasPermission($currentUser, 'credit-requests.edit') && !$this->hasPermission($currentUser, 'credit-requests.create')) {
             return $this->permissionDeniedResponse('update Credit Request');
         }
 
@@ -617,11 +643,11 @@ class CreditRequestApiController extends Controller
         }
 
         $rules = [
-            'customer_id'         => ['required', 'exists:customers,customer_id'],
+            'customer_id'         => ['sometimes', 'required', 'exists:customers,customer_id'],
             'lead_source_id'      => ['nullable', 'exists:lead_sources,lead_sources_id'],
             'lead_requirement_id' => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
             'lead_id'             => ['nullable', 'exists:leads,lead_id'],
-            'credit_amount'       => ['required', 'numeric', 'min:0.01'],
+            'credit_amount'       => ['sometimes', 'required', 'numeric', 'min:0.01'],
             'is_estimate'         => ['nullable'],
             'phone'               => ['nullable', 'string', 'max:30'],
             'email'               => ['nullable', 'email', 'max:255'],
@@ -631,10 +657,13 @@ class CreditRequestApiController extends Controller
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
         $rules = array_merge($rules, $cfRules);
 
-        $customer = Customer::find($request->input('customer_id', $creditRequest->customer_id));
-        $customFieldsData = $this->extractCustomFieldsPayload($request, $customer, $creditRequest->custom_fields ?? []);
-
         $payload = $request->all();
+        $this->normalizeNullableFkIds($payload, ['customer_id', 'lead_source_id', 'lead_requirement_id', 'lead_id']);
+        $this->normalizeNullableScalars($payload, ['phone', 'email', 'credit_amount']);
+
+        $targetCustomerId = !empty($payload['customer_id']) ? (int) $payload['customer_id'] : $creditRequest->customer_id;
+        $customer = $targetCustomerId ? Customer::find($targetCustomerId) : null;
+        $customFieldsData = $this->extractCustomFieldsPayload($request, $customer, $creditRequest->custom_fields ?? []);
         $payload['custom_fields'] = $customFieldsData;
 
         $validator = Validator::make($payload, $rules);
@@ -646,7 +675,7 @@ class CreditRequestApiController extends Controller
         if ($validator->fails()) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Validation error.',
+                'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
         }
@@ -659,21 +688,25 @@ class CreditRequestApiController extends Controller
         }
 
         $updateData = [
-            'customer_id'         => $validated['customer_id'],
-            'credit_amount'       => $validated['credit_amount'],
+            'customer_id'         => !empty($validated['customer_id']) ? (int) $validated['customer_id'] : $creditRequest->customer_id,
+            'credit_amount'       => $validated['credit_amount'] ?? $creditRequest->credit_amount,
             'is_estimate'         => $isEstimate,
-            'lead_source_id'      => array_key_exists('lead_source_id', $validated) ? $validated['lead_source_id'] : $creditRequest->lead_source_id,
-            'lead_requirement_id' => array_key_exists('lead_requirement_id', $validated) ? $validated['lead_requirement_id'] : $creditRequest->lead_requirement_id,
+            'lead_source_id'      => array_key_exists('lead_source_id', $validated) ? (!empty($validated['lead_source_id']) ? (int) $validated['lead_source_id'] : null) : $creditRequest->lead_source_id,
+            'lead_requirement_id' => array_key_exists('lead_requirement_id', $validated) ? (!empty($validated['lead_requirement_id']) ? (int) $validated['lead_requirement_id'] : null) : $creditRequest->lead_requirement_id,
             'phone'               => !empty($validated['phone']) ? $validated['phone'] : ($customer->mobile ?? $creditRequest->phone),
             'email'               => !empty($validated['email']) ? $validated['email'] : ($customer->email ?? $creditRequest->email),
             'custom_fields'       => $customFieldsData,
         ];
 
-        if (array_key_exists('lead_id', $validated)) {
-            $updateData['lead_id'] = $validated['lead_id'];
+        try {
+            $creditRequest->update($updateData);
+        } catch (\Throwable $e) {
+            Log::error('CreditRequest API update error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to update credit request: ' . $e->getMessage(),
+            ], 500);
         }
-
-        $creditRequest->update($updateData);
 
         $fresh = $creditRequest->fresh([
             'customer:customer_id,name,mobile,email,credit_balance',
@@ -749,11 +782,26 @@ class CreditRequestApiController extends Controller
             ], 404);
         }
 
-        $creditRequest->status            = 'Forwarded to Product Manager';
-        $creditRequest->admin_approved_by = $currentUser->id;
-        $creditRequest->admin_approved_at = now();
-        $creditRequest->admin_remarks     = $request->input('admin_remarks') ?? $request->input('remarks');
-        $creditRequest->save();
+        if (in_array($creditRequest->status, ['Forwarded to Product Manager', 'Credit Added', 'Rejected'], true)) {
+            return response()->json([
+                'status'  => false,
+                'message' => "Credit request is already '{$creditRequest->status}' and cannot be approved by Admin again.",
+            ], 422);
+        }
+
+        try {
+            $creditRequest->status            = 'Forwarded to Product Manager';
+            $creditRequest->admin_approved_by = $currentUser->id;
+            $creditRequest->admin_approved_at = now();
+            $creditRequest->admin_remarks     = $request->input('admin_remarks') ?? $request->input('remarks');
+            $creditRequest->save();
+        } catch (\Throwable $e) {
+            Log::error('CreditRequest approveAdmin save error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to approve credit request: ' . $e->getMessage(),
+            ], 500);
+        }
 
         // Dispatch notifications to Approver, Product Managers, and Requester
         try {
@@ -838,32 +886,48 @@ class CreditRequestApiController extends Controller
             ], 403);
         }
 
-        $creditRequest = CreditRequest::find($id);
+        try {
+            $creditRequest = DB::transaction(function () use ($id, $currentUser, $request) {
+                $locked = CreditRequest::where('credit_request_id', $id)->lockForUpdate()->first();
+                if (!$locked) {
+                    return null;
+                }
+                if (in_array($locked->status, ['Credit Added', 'Rejected'], true)) {
+                    throw new \RuntimeException("Credit request is already '{$locked->status}' and cannot be credited.");
+                }
+
+                $locked->status              = 'Credit Added';
+                $locked->support_approved_by = $currentUser->id;
+                $locked->support_approved_at = now();
+                $locked->support_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
+                $locked->save();
+
+                $customer = Customer::where('customer_id', $locked->customer_id)->lockForUpdate()->first();
+                if ($customer) {
+                    $customer->credit_balance = floatval($customer->credit_balance ?? 0) + floatval($locked->credit_amount);
+                    $customer->save();
+                }
+
+                return $locked;
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status'  => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            Log::error('CreditRequest approveSupport save error: ' . $e->getMessage());
+            return response()->json([
+                'status'  => false,
+                'message' => 'Failed to complete credit approval: ' . $e->getMessage(),
+            ], 500);
+        }
+
         if (!$creditRequest) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Credit request not found.',
             ], 404);
-        }
-
-        if ($creditRequest->status === 'Credit Added') {
-            return response()->json([
-                'status'  => false,
-                'message' => 'Credit has already been added for this request.',
-            ], 422);
-        }
-
-        $creditRequest->status              = 'Credit Added';
-        $creditRequest->support_approved_by = $currentUser->id;
-        $creditRequest->support_approved_at = now();
-        $creditRequest->support_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
-        $creditRequest->save();
-
-        // Increment customer credit_balance
-        $customer = Customer::find($creditRequest->customer_id);
-        if ($customer) {
-            $customer->credit_balance = floatval($customer->credit_balance ?? 0) + floatval($creditRequest->credit_amount);
-            $customer->save();
         }
 
         // Dispatch notifications to Product Manager, Admin, and Requester
@@ -873,10 +937,11 @@ class CreditRequestApiController extends Controller
                 $recipients->push($currentUser);
             }
 
-            $adminId = $creditRequest->admin_approved_by ?: 1;
-            $adminUser = User::find($adminId);
-            if ($adminUser) {
-                $recipients->push($adminUser);
+            if (!empty($creditRequest->admin_approved_by)) {
+                $adminUser = User::find($creditRequest->admin_approved_by);
+                if ($adminUser) {
+                    $recipients->push($adminUser);
+                }
             }
 
             if (!empty($creditRequest->requested_by)) {

@@ -181,9 +181,17 @@
 <body>
 
     <!-- Header Section -->
+    @php
+        $pdfLogo = pdf_logo_data_uri();
+    @endphp
     <table class="header-table">
         <tr>
             <td style="vertical-align: middle;">
+                @if($pdfLogo)
+                    <div style="margin-bottom: 5px;">
+                        <img src="{{ $pdfLogo }}" alt="{{ company_name() ?: 'ERIXON CRM' }}" style="max-height: 48px; max-width: 190px; width: auto; height: auto;">
+                    </div>
+                @endif
                 <div class="company-name">{{ company_name() ?: 'ERIXON CRM' }}</div>
                 <div class="company-sub">Professional Solutions & Business Proposals</div>
             </td>
