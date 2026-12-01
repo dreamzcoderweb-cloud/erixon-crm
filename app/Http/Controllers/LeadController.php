@@ -323,22 +323,18 @@ class LeadController extends Controller
             }
         }
 
-        // Process multiple branches
-        $branchIds = (array) $request->input('branch_ids', []);
-        if (empty($branchIds) && !empty($validated['branch_id'])) {
-            $branchIds = [$validated['branch_id']];
-        }
-        $validated['branch_id'] = !empty($branchIds) ? $branchIds[0] : $user->branch_id;
-
-        $primaryBranchId = $validated['branch_id'];
-
-        // Process multiple teams
-        $teamIds = (array) $request->input('team_ids', []);
-        if (empty($teamIds) && !empty($validated['team_id'])) {
-            $teamIds = [$validated['team_id']];
-        }
-        $validated['team_id'] = !empty($teamIds) ? $teamIds[0] : $user->team_id;
-        $primaryTeamId = $validated['team_id'];
+        // Process multiple branches & teams safely against live DB rows
+        $resolvedOrg = User::resolveValidBranchesAndTeams(
+            $request->input('branch_ids', $validated['branch_id'] ?? null),
+            $request->input('team_ids', $validated['team_id'] ?? null),
+            $user
+        );
+        $branchIds = $resolvedOrg['branch_ids'];
+        $teamIds = $resolvedOrg['team_ids'];
+        $validated['branch_id'] = $resolvedOrg['primary_branch_id'];
+        $primaryBranchId = $resolvedOrg['primary_branch_id'];
+        $validated['team_id'] = $resolvedOrg['primary_team_id'];
+        $primaryTeamId = $resolvedOrg['primary_team_id'];
 
         unset($validated['branch_ids'], $validated['team_ids']);
 
@@ -916,6 +912,8 @@ class LeadController extends Controller
                 $priority = 'medium';
             }
 
+            $resolvedOrg = User::resolveValidBranchesAndTeams(null, null, $user);
+
             try {
                 // Find or create customer
                 $customer = \App\Models\Customer::where('mobile', $mobile)->first();
@@ -925,8 +923,8 @@ class LeadController extends Controller
                         'mobile'        => $mobile,
                         'email'         => $email ?: null,
                         'customer_type' => $customerType,
-                        'branch_id'     => $user->branch_id,
-                        'team_id'       => $user->team_id,
+                        'branch_id'     => $resolvedOrg['primary_branch_id'],
+                        'team_id'       => $resolvedOrg['primary_team_id'],
                         'created_by'    => $user->id,
                         'status'        => 1,
                     ]);
@@ -943,8 +941,8 @@ class LeadController extends Controller
                     'expected_amount'=> is_numeric($expectedAmt) ? (float)$expectedAmt : null,
                     'next_followup_date' => !empty($followupDate) ? date('Y-m-d', strtotime($followupDate)) : null,
                     'description'    => $description ?: null,
-                    'branch_id'      => $user->branch_id,
-                    'team_id'        => $user->team_id,
+                    'branch_id'      => $resolvedOrg['primary_branch_id'],
+                    'team_id'        => $resolvedOrg['primary_team_id'],
                     'assigned_to'    => $user->id,
                     'created_by'     => $user->id,
                     'status'         => 1,

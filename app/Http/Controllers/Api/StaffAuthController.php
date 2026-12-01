@@ -187,6 +187,15 @@ class StaffAuthController extends Controller
         $roleName = $user->getRoleNames()->first();
         $userData = $user->toArray();
         unset($userData['roles']);
+
+        // Sanitize stale branch_id / team_id if branches or teams tables were truncated
+        if (!empty($userData['branch_id']) && !\App\Models\Branch::where('id', $userData['branch_id'])->exists()) {
+            $userData['branch_id'] = null;
+        }
+        if (!empty($userData['team_id']) && !\App\Models\Team::where('id', $userData['team_id'])->exists()) {
+            $userData['team_id'] = null;
+        }
+
         $userData['role'] = $roleName;
         $userData['permissions'] = $user->getAllPermissions()->pluck('name')->values();
         $userData['menu_access'] = $this->getMenuAccess($user);

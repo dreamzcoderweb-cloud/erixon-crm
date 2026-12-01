@@ -489,13 +489,11 @@ class LeadApiController extends Controller
         // 3. Build validation rules for all Admin Lead Modal fields
         $baseRules = [
             'branch_id'           => ['nullable'],
-            'branch_id.*'         => ['integer', 'exists:branches,id'],
             'branch_ids'          => ['nullable', 'array'],
-            'branch_ids.*'        => ['integer', 'exists:branches,id'],
+            'branch_ids.*'        => ['integer'],
             'team_id'             => ['nullable'],
-            'team_id.*'           => ['integer', 'exists:teams,id'],
             'team_ids'            => ['nullable', 'array'],
-            'team_ids.*'          => ['integer', 'exists:teams,id'],
+            'team_ids.*'          => ['integer'],
             'customer_id'         => ['nullable', 'exists:customers,customer_id'],
             'customer_name'       => ['nullable', 'string', 'max:255'],
             'name'                => ['nullable', 'string', 'max:255'],
@@ -576,17 +574,16 @@ class LeadApiController extends Controller
             }
         }
 
-        // Process multiple branches and teams
-        $rawBranchIds = $request->input('branch_ids', $request->input('branch_id', []));
-        $branchIds = is_array($rawBranchIds) ? $rawBranchIds : explode(',', (string)$rawBranchIds);
-        $branchIds = array_values(array_filter(array_map('intval', $branchIds)));
-
-        $rawTeamIds = $request->input('team_ids', $request->input('team_id', []));
-        $teamIds = is_array($rawTeamIds) ? $rawTeamIds : explode(',', (string)$rawTeamIds);
-        $teamIds = array_values(array_filter(array_map('intval', $teamIds)));
-
-        $primaryBranchId = !empty($branchIds) ? $branchIds[0] : ($user?->branch_id ?: null);
-        $primaryTeamId   = !empty($teamIds) ? $teamIds[0] : ($user?->team_id ?: null);
+        // Process multiple branches and teams safely against live DB rows
+        $resolvedOrg = User::resolveValidBranchesAndTeams(
+            $request->input('branch_ids', $request->input('branch_id')),
+            $request->input('team_ids', $request->input('team_id')),
+            $user
+        );
+        $branchIds = $resolvedOrg['branch_ids'];
+        $teamIds = $resolvedOrg['team_ids'];
+        $primaryBranchId = $resolvedOrg['primary_branch_id'];
+        $primaryTeamId = $resolvedOrg['primary_team_id'];
 
         // Resolve or create Customer
         $customerId = null;
@@ -1006,13 +1003,11 @@ class LeadApiController extends Controller
 
         $baseRules = [
             'branch_id'           => ['sometimes', 'nullable'],
-            'branch_id.*'         => ['integer', 'exists:branches,id'],
             'branch_ids'          => ['sometimes', 'nullable', 'array'],
-            'branch_ids.*'        => ['integer', 'exists:branches,id'],
+            'branch_ids.*'        => ['integer'],
             'team_id'             => ['sometimes', 'nullable'],
-            'team_id.*'           => ['integer', 'exists:teams,id'],
             'team_ids'            => ['sometimes', 'nullable', 'array'],
-            'team_ids.*'          => ['integer', 'exists:teams,id'],
+            'team_ids.*'          => ['integer'],
             'customer_id'         => ['sometimes', 'required', 'exists:customers,customer_id'],
             'lead_title'          => ['sometimes', 'required', 'string', 'max:255'],
             'lead_source_id'      => ['nullable', 'exists:lead_sources,lead_sources_id'],
@@ -1202,21 +1197,25 @@ class LeadApiController extends Controller
             $updateData['customer_id'] = $customer->customer_id;
         }
 
-        // Process multiple branches and teams
+        // Process multiple branches and teams safely against live DB rows
         $branchIds = null;
         if ($request->has('branch_ids') || $request->has('branch_id')) {
-            $rawBranchIds = $request->input('branch_ids', $request->input('branch_id', []));
-            $branchIds = is_array($rawBranchIds) ? $rawBranchIds : explode(',', (string)$rawBranchIds);
-            $branchIds = array_values(array_filter(array_map('intval', $branchIds)));
-            $updateData['branch_id'] = !empty($branchIds) ? $branchIds[0] : null;
+            $resolvedB = User::resolveValidBranchesAndTeams(
+                $request->input('branch_ids', $request->input('branch_id')),
+                null
+            );
+            $branchIds = $resolvedB['branch_ids'];
+            $updateData['branch_id'] = $resolvedB['primary_branch_id'];
         }
 
         $teamIds = null;
         if ($request->has('team_ids') || $request->has('team_id')) {
-            $rawTeamIds = $request->input('team_ids', $request->input('team_id', []));
-            $teamIds = is_array($rawTeamIds) ? $rawTeamIds : explode(',', (string)$rawTeamIds);
-            $teamIds = array_values(array_filter(array_map('intval', $teamIds)));
-            $updateData['team_id'] = !empty($teamIds) ? $teamIds[0] : null;
+            $resolvedT = User::resolveValidBranchesAndTeams(
+                null,
+                $request->input('team_ids', $request->input('team_id'))
+            );
+            $teamIds = $resolvedT['team_ids'];
+            $updateData['team_id'] = $resolvedT['primary_team_id'];
         }
 
         try {

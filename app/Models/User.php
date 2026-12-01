@@ -431,4 +431,44 @@ class User extends Authenticatable
 
         return $salesManagers;
     }
+
+    /**
+     * Resolve valid branch_ids and team_ids against live `branches` and `teams` tables.
+     * Prevents foreign key errors (SQLSTATE[23000] 1452) when user.branch_id / user.team_id
+     * or cached client values reference truncated or deleted rows.
+     */
+    public static function resolveValidBranchesAndTeams($rawBranchInput = null, $rawTeamInput = null, ?self $fallbackUser = null): array
+    {
+        $normalize = static function ($raw): array {
+            if ($raw === null || $raw === '' || $raw === []) {
+                return [];
+            }
+            $list = is_array($raw) ? $raw : explode(',', (string) $raw);
+            return array_values(array_unique(array_filter(array_map('intval', $list))));
+        };
+
+        $branchIds = $normalize($rawBranchInput);
+        $teamIds = $normalize($rawTeamInput);
+
+        if (empty($branchIds) && $fallbackUser && !empty($fallbackUser->branch_id)) {
+            $branchIds = [(int) $fallbackUser->branch_id];
+        }
+        if (empty($teamIds) && $fallbackUser && !empty($fallbackUser->team_id)) {
+            $teamIds = [(int) $fallbackUser->team_id];
+        }
+
+        $validBranchIds = !empty($branchIds)
+            ? Branch::whereIn('id', $branchIds)->pluck('id')->map(fn($id) => (int) $id)->values()->all()
+            : [];
+        $validTeamIds = !empty($teamIds)
+            ? Team::whereIn('id', $teamIds)->pluck('id')->map(fn($id) => (int) $id)->values()->all()
+            : [];
+
+        return [
+            'branch_ids'        => $validBranchIds,
+            'team_ids'          => $validTeamIds,
+            'primary_branch_id' => $validBranchIds[0] ?? null,
+            'primary_team_id'   => $validTeamIds[0] ?? null,
+        ];
+    }
 }

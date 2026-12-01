@@ -304,19 +304,16 @@ class CustomerController extends Controller
         $currentUser = Auth::user();
         $validated['created_by'] = $currentUser->id;
 
-        // Process multiple branches
-        $branchIds = (array) $request->input('branch_ids', []);
-        if (empty($branchIds) && !empty($validated['branch_id'])) {
-            $branchIds = [$validated['branch_id']];
-        }
-        $validated['branch_id'] = !empty($branchIds) ? $branchIds[0] : $currentUser->branch_id;
-
-        // Process multiple teams
-        $teamIds = (array) $request->input('team_ids', []);
-        if (empty($teamIds) && !empty($validated['team_id'])) {
-            $teamIds = [$validated['team_id']];
-        }
-        $validated['team_id'] = !empty($teamIds) ? $teamIds[0] : $currentUser->team_id;
+        // Process multiple branches & teams safely against live DB rows
+        $resolvedOrg = User::resolveValidBranchesAndTeams(
+            $request->input('branch_ids', $validated['branch_id'] ?? null),
+            $request->input('team_ids', $validated['team_id'] ?? null),
+            $currentUser
+        );
+        $branchIds = $resolvedOrg['branch_ids'];
+        $teamIds = $resolvedOrg['team_ids'];
+        $validated['branch_id'] = $resolvedOrg['primary_branch_id'];
+        $validated['team_id'] = $resolvedOrg['primary_team_id'];
 
         unset($validated['branch_ids'], $validated['team_ids']);
         $validated['custom_fields'] = $this->processCustomFieldsPayload($validated['custom_fields'] ?? []);
@@ -1076,16 +1073,13 @@ class CustomerController extends Controller
         // Defaults from request or logged in user
         $auth = Auth::user();
 
-        // Resolve branch IDs (array + single fallback)
-        $defaultBranchIds = $request->input('branch_ids', []);
-        if (empty($defaultBranchIds) && $request->filled('branch_id')) {
-            $defaultBranchIds = [$request->input('branch_id')];
-        }
-        $defaultBranchIds = array_values(array_filter(array_unique(array_map('intval', (array)$defaultBranchIds))));
-
-        if (empty($defaultBranchIds) && $auth?->branch_id) {
-            $defaultBranchIds = [$auth->branch_id];
-        }
+        // Resolve branch & team IDs safely against live DB rows
+        $resolvedOrg = User::resolveValidBranchesAndTeams(
+            $request->input('branch_ids', $request->input('branch_id')),
+            $request->input('team_ids', $request->input('team_id')),
+            $auth
+        );
+        $defaultBranchIds = $resolvedOrg['branch_ids'];
         if (empty($defaultBranchIds)) {
             $mainB = Branch::where('code', 'BR-MAIN')->value('id');
             if ($mainB) {
@@ -1094,16 +1088,7 @@ class CustomerController extends Controller
         }
         $defaultBranchId = $defaultBranchIds[0] ?? null;
 
-        // Resolve team IDs (array + single fallback)
-        $defaultTeamIds = $request->input('team_ids', []);
-        if (empty($defaultTeamIds) && $request->filled('team_id')) {
-            $defaultTeamIds = [$request->input('team_id')];
-        }
-        $defaultTeamIds = array_values(array_filter(array_unique(array_map('intval', (array)$defaultTeamIds))));
-
-        if (empty($defaultTeamIds) && $auth?->team_id) {
-            $defaultTeamIds = [$auth->team_id];
-        }
+        $defaultTeamIds = $resolvedOrg['team_ids'];
         if (empty($defaultTeamIds)) {
             $mainT = Team::where('code', 'TM-MAIN')->value('id');
             if ($mainT) {

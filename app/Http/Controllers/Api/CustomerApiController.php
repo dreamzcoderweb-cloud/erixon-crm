@@ -348,13 +348,11 @@ class CustomerApiController extends Controller
         // 4. Build Validation Rules
         $rules = [
             'branch_id' => ['nullable'],
-            'branch_id.*' => ['integer', 'exists:branches,id'],
             'branch_ids' => ['nullable', 'array'],
-            'branch_ids.*' => ['integer', 'exists:branches,id'],
+            'branch_ids.*' => ['integer'],
             'team_id' => ['nullable'],
-            'team_id.*' => ['integer', 'exists:teams,id'],
             'team_ids' => ['nullable', 'array'],
-            'team_ids.*' => ['integer', 'exists:teams,id'],
+            'team_ids.*' => ['integer'],
             'name' => ['required', 'string', 'max:255'],
             'company_name' => ['nullable', 'string', 'max:255'],
             'mobile' => ['required', 'string', 'max:20', Rule::unique('customers', 'mobile')->withoutTrashed()],
@@ -436,17 +434,16 @@ class CustomerApiController extends Controller
         $ownerId = $request->filled('owner_by') ? (int) $request->input('owner_by') :  null;
         $assignId = $request->filled('assign_by') ? (int) $request->input('assign_by') : null;
 
-        // Process multiple branches and teams
-        $rawBranchIds = $request->input('branch_ids', $request->input('branch_id', []));
-        $branchIds = is_array($rawBranchIds) ? $rawBranchIds : explode(',', (string)$rawBranchIds);
-        $branchIds = array_filter(array_map('intval', $branchIds));
-
-        $rawTeamIds = $request->input('team_ids', $request->input('team_id', []));
-        $teamIds = is_array($rawTeamIds) ? $rawTeamIds : explode(',', (string)$rawTeamIds);
-        $teamIds = array_filter(array_map('intval', $teamIds));
-
-        $primaryBranchId = !empty($branchIds) ? $branchIds[0] : ($user?->branch_id ?: null);
-        $primaryTeamId   = !empty($teamIds) ? $teamIds[0] : ($user?->team_id ?: null);
+        // Process multiple branches and teams safely against existing DB rows
+        $resolvedOrg = User::resolveValidBranchesAndTeams(
+            $request->input('branch_ids', $request->input('branch_id')),
+            $request->input('team_ids', $request->input('team_id')),
+            $user
+        );
+        $branchIds = $resolvedOrg['branch_ids'];
+        $teamIds = $resolvedOrg['team_ids'];
+        $primaryBranchId = $resolvedOrg['primary_branch_id'];
+        $primaryTeamId = $resolvedOrg['primary_team_id'];
 
         try {
             $customer = Customer::create([
@@ -1001,13 +998,11 @@ class CustomerApiController extends Controller
         // 4. Build Validation Rules
         $rules = [
             'branch_id' => ['sometimes', 'nullable'],
-            'branch_id.*' => ['integer', 'exists:branches,id'],
             'branch_ids' => ['sometimes', 'nullable', 'array'],
-            'branch_ids.*' => ['integer', 'exists:branches,id'],
+            'branch_ids.*' => ['integer'],
             'team_id' => ['sometimes', 'nullable'],
-            'team_id.*' => ['integer', 'exists:teams,id'],
             'team_ids' => ['sometimes', 'nullable', 'array'],
-            'team_ids.*' => ['integer', 'exists:teams,id'],
+            'team_ids.*' => ['integer'],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'company_name' => ['nullable', 'string', 'max:255'],
             'mobile' => [
@@ -1141,10 +1136,12 @@ class CustomerApiController extends Controller
         }
 
         if ($request->has('branch_ids') || $request->has('branch_id')) {
-            $rawBranchIds = $request->input('branch_ids', $request->input('branch_id', []));
-            $branchIds = is_array($rawBranchIds) ? $rawBranchIds : explode(',', (string)$rawBranchIds);
-            $branchIds = array_filter(array_map('intval', $branchIds));
-            $updateData['branch_id'] = !empty($branchIds) ? $branchIds[0] : null;
+            $resolvedB = User::resolveValidBranchesAndTeams(
+                $request->input('branch_ids', $request->input('branch_id')),
+                null
+            );
+            $branchIds = $resolvedB['branch_ids'];
+            $updateData['branch_id'] = $resolvedB['primary_branch_id'];
 
             if (!empty($branchIds)) {
                 $branchSync = [];
@@ -1158,10 +1155,12 @@ class CustomerApiController extends Controller
         }
 
         if ($request->has('team_ids') || $request->has('team_id')) {
-            $rawTeamIds = $request->input('team_ids', $request->input('team_id', []));
-            $teamIds = is_array($rawTeamIds) ? $rawTeamIds : explode(',', (string)$rawTeamIds);
-            $teamIds = array_filter(array_map('intval', $teamIds));
-            $updateData['team_id'] = !empty($teamIds) ? $teamIds[0] : null;
+            $resolvedT = User::resolveValidBranchesAndTeams(
+                null,
+                $request->input('team_ids', $request->input('team_id'))
+            );
+            $teamIds = $resolvedT['team_ids'];
+            $updateData['team_id'] = $resolvedT['primary_team_id'];
 
             if (!empty($teamIds)) {
                 $teamSync = [];
