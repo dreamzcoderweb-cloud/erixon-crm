@@ -195,29 +195,7 @@ class ProposalController extends Controller
                 }
             }
 
-            // Calculate Subtotal, Total Tax, and Total Amount based on Package * Paisa
-            $subtotal = 0;
-            $totalTax = 0;
-            $totalAmount = 0;
-
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount'] 
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount'] 
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                $subtotal += $itemSubtotal;
-                $totalTax += $taxAmt;
-                $totalAmount += $lineAmt;
-            }
+            $computed = Proposal::prepareItemsAndTotals($validated['items']);
 
             // Unique proposal number generation
             $proposalNumber = $this->generateProposalNumber();
@@ -238,38 +216,16 @@ class ProposalController extends Controller
                 'sales_manager_name'     => $salesManagerName,
                 'sales_manager_mobile'   => $salesManagerMobile,
                 'notes'                  => $validated['notes'] ?? null,
-                'subtotal'               => round($subtotal, 2),
-                'total_tax'              => round($totalTax, 2),
-                'total_amount'           => round($totalAmount, 2),
+                'subtotal'               => $computed['subtotal'],
+                'total_tax'              => $computed['total_tax'],
+                'total_amount'           => $computed['total_amount'],
                 'status'                 => 'Active',
                 'created_by'             => $user?->id,
             ]);
 
             // Save individual items
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount'] 
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount'] 
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                ProposalItem::create([
-                    'proposal_id'     => $proposal->proposal_id,
-                    'package'         => $packageQty,
-                    'product_package' => (string) ($packageRaw ?: $packageQty),
-                    'price'           => $paisa,
-                    'subtotal'        => $itemSubtotal,
-                    'tax_percentage'  => $taxPct,
-                    'tax_amount'      => $taxAmt,
-                    'amount'          => $lineAmt,
-                ]);
+            foreach ($computed['items'] as $itemRow) {
+                ProposalItem::create(array_merge(['proposal_id' => $proposal->proposal_id], $itemRow));
             }
 
             AuditLogger::log(
@@ -434,28 +390,7 @@ class ProposalController extends Controller
                 }
             }
 
-            $subtotal = 0;
-            $totalTax = 0;
-            $totalAmount = 0;
-
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount'] 
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount'] 
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                $subtotal += $itemSubtotal;
-                $totalTax += $taxAmt;
-                $totalAmount += $lineAmt;
-            }
+            $computed = Proposal::prepareItemsAndTotals($validated['items']);
 
             $customerEmail = $validated['customer_email'] ?? $validated['email'] ?? $proposal->customer_email;
             $customerType = !empty($validated['customer_type']) ? strtolower($validated['customer_type']) : ($proposal->customer_type ?: 'user');
@@ -473,37 +408,15 @@ class ProposalController extends Controller
                 'sales_manager_mobile'   => $salesManagerMobile,
                 'notes'                  => $validated['notes'] ?? null,
                 'status'                 => $validated['status'] ?? $proposal->status,
-                'subtotal'               => round($subtotal, 2),
-                'total_tax'              => round($totalTax, 2),
-                'total_amount'           => round($totalAmount, 2),
+                'subtotal'               => $computed['subtotal'],
+                'total_tax'              => $computed['total_tax'],
+                'total_amount'           => $computed['total_amount'],
             ]);
 
             // Replace items
             $proposal->items()->delete();
-            foreach ($validated['items'] as $item) {
-                $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-                $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-                $paisa = (float) ($item['price'] ?? 0);
-                $itemSubtotal = round($packageQty * $paisa, 2);
-
-                $taxPct = (float) ($item['tax_percentage'] ?? 0);
-                $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                    ? (float) $item['tax_amount'] 
-                    : round(($itemSubtotal * $taxPct) / 100, 2);
-                $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                    ? (float) $item['amount'] 
-                    : round($itemSubtotal + $taxAmt, 2);
-
-                ProposalItem::create([
-                    'proposal_id'     => $proposal->proposal_id,
-                    'package'         => $packageQty,
-                    'product_package' => (string) ($packageRaw ?: $packageQty),
-                    'price'           => $paisa,
-                    'subtotal'        => $itemSubtotal,
-                    'tax_percentage'  => $taxPct,
-                    'tax_amount'      => $taxAmt,
-                    'amount'          => $lineAmt,
-                ]);
+            foreach ($computed['items'] as $itemRow) {
+                ProposalItem::create(array_merge(['proposal_id' => $proposal->proposal_id], $itemRow));
             }
 
             AuditLogger::log(

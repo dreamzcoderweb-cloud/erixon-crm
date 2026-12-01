@@ -32,10 +32,16 @@ class LeadRequirementController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    protected function requirementValidationRules(?int $ignoreId = null): array
     {
-        $validated = $request->validate([
-            'name'                      => ['required', 'string', 'max:255', Rule::unique('lead_requirements', 'name')->withoutTrashed()],
+        $uniqueRule = Rule::unique('lead_requirements', 'name')->withoutTrashed();
+        if ($ignoreId) {
+            $uniqueRule->ignore($ignoreId, 'lead_requirements_id');
+        }
+
+        return [
+            'name'                      => ['required', 'string', 'max:255', $uniqueRule],
+            'pricing_type'              => ['nullable', 'in:slab,fixed,custom'],
             'status'                    => ['required', 'in:0,1'],
             'prices'                    => ['nullable', 'array'],
             'prices.*.customer_type'    => ['nullable', 'in:all,user,reseller'],
@@ -47,12 +53,19 @@ class LeadRequirementController extends Controller
             'prices.*.tax_amount'       => ['nullable', 'numeric', 'min:0'],
             'prices.*.total_amount'     => ['nullable', 'numeric', 'min:0'],
             'prices.*.status'           => ['nullable', 'in:0,1'],
-        ]);
+        ];
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate($this->requirementValidationRules());
 
         return DB::transaction(function () use ($validated, $request) {
+            $pricingType = $validated['pricing_type'] ?? 'slab';
             $requirement = LeadRequirement::create([
-                'name'   => $validated['name'],
-                'status' => $validated['status'],
+                'name'         => $validated['name'],
+                'pricing_type' => $pricingType,
+                'status'       => $validated['status'],
             ]);
 
             $this->syncPrices($requirement, $request->input('prices', []));
@@ -91,25 +104,14 @@ class LeadRequirementController extends Controller
             ], 404);
         }
 
-        $validated = $request->validate([
-            'name'                      => ['required', 'string', 'max:255', Rule::unique('lead_requirements', 'name')->ignore($requirement->lead_requirements_id, 'lead_requirements_id')->withoutTrashed()],
-            'status'                    => ['required', 'in:0,1'],
-            'prices'                    => ['nullable', 'array'],
-            'prices.*.customer_type'    => ['nullable', 'in:all,user,reseller'],
-            'prices.*.package_name'     => ['nullable', 'string', 'max:255'],
-            'prices.*.quantity'         => ['nullable', 'numeric', 'min:0'],
-            'prices.*.unit_price_paisa' => ['nullable', 'numeric', 'min:0'],
-            'prices.*.subtotal'         => ['nullable', 'numeric', 'min:0'],
-            'prices.*.tax_percentage'   => ['nullable', 'numeric', 'min:0'],
-            'prices.*.tax_amount'       => ['nullable', 'numeric', 'min:0'],
-            'prices.*.total_amount'     => ['nullable', 'numeric', 'min:0'],
-            'prices.*.status'           => ['nullable', 'in:0,1'],
-        ]);
+        $validated = $request->validate($this->requirementValidationRules($requirement->lead_requirements_id));
 
         return DB::transaction(function () use ($requirement, $validated, $request) {
+            $pricingType = $validated['pricing_type'] ?? ($requirement->pricing_type ?: 'slab');
             $requirement->update([
-                'name'   => $validated['name'],
-                'status' => $validated['status'],
+                'name'         => $validated['name'],
+                'pricing_type' => $pricingType,
+                'status'       => $validated['status'],
             ]);
 
             $this->syncPrices($requirement, $request->input('prices', []));
@@ -127,19 +129,30 @@ class LeadRequirementController extends Controller
         // Delete old prices and re-insert active ones
         $requirement->prices()->forceDelete();
 
+        $pricingType = $requirement->pricing_type ?? 'slab';
+        if ($pricingType === 'custom') {
+            return;
+        }
+
         $rowsToInsert = [];
         foreach ($prices as $p) {
             if (empty($p)) continue;
             $qty = isset($p['quantity']) && is_numeric($p['quantity']) ? (float)$p['quantity'] : 0;
+            if ($pricingType === 'fixed' && $qty <= 0) {
+                $qty = 1;
+            }
             $pricePaisa = isset($p['unit_price_paisa']) && is_numeric($p['unit_price_paisa']) ? (float)$p['unit_price_paisa'] : 0;
             $pkgName = trim((string)($p['package_name'] ?? ''));
 
-            // Only skip completely empty rows
-            if ($qty <= 0 && $pricePaisa <= 0 && empty($pkgName)) {
+            // Skip empty / unconfigured rows
+            if ($pricePaisa <= 0 && empty($pkgName) && ($pricingType === 'fixed' || $qty <= 0)) {
+                continue;
+            }
+            if ($pricingType === 'fixed' && empty($pkgName) && $pricePaisa <= 0) {
                 continue;
             }
 
-            $subtotal = isset($p['subtotal']) && is_numeric($p['subtotal']) && (float)$p['subtotal'] > 0
+            $subtotal = ($pricingType === 'slab' && isset($p['subtotal']) && is_numeric($p['subtotal']) && (float)$p['subtotal'] > 0)
                 ? (float)$p['subtotal']
                 : round($qty * $pricePaisa, 2);
 
@@ -178,6 +191,7 @@ class LeadRequirementController extends Controller
 
     public function getPrices(Request $request, $id)
     {
+        $requirement = LeadRequirement::find($id);
         $customerType = $request->query('customer_type');
         $query = LeadRequirementPrice::where('lead_requirement_id', $id)
             ->where('status', 1);
@@ -196,8 +210,10 @@ class LeadRequirementController extends Controller
         $prices = $query->orderBy('quantity', 'asc')->get();
 
         return response()->json([
-            'status' => true,
-            'data'   => $prices
+            'status'           => true,
+            'pricing_type'     => $requirement?->pricing_type ?? 'slab',
+            'requirement_name' => $requirement?->name ?? '',
+            'data'             => $prices
         ]);
     }
 

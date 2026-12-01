@@ -124,8 +124,8 @@
                 <thead>
                     <tr>
                         <th style="width: 50px;">#</th>
-                        <th>Package</th>
-                        <th class="text-end" style="width: 130px;">Paisa (Price ₹)</th>
+                        <th>Package / Service</th>
+                        <th class="text-end" style="width: 130px;">Unit Price (₹)</th>
                         <th class="text-end" style="width: 140px;">Amount (₹)</th>
                         <th class="text-center" style="width: 90px;">Tax (%)</th>
                         <th class="text-end" style="width: 130px;">Tax Amount (₹)</th>
@@ -135,17 +135,23 @@
                 <tbody>
                     @forelse($proposal->items as $index => $item)
                         @php
-                            $pkgDisplay = (is_numeric($item->package) && $item->package > 0)
-                                ? number_format($item->package)
-                                : ($item->product_package ?: '-');
+                            $qtyVal = is_numeric($item->package) ? (float) $item->package : 0;
+                            $pkgName = trim((string) ($item->product_package ?? ''));
+                            $hasDescriptiveName = $pkgName !== '' && (!is_numeric($pkgName) || (float) $pkgName !== $qtyVal);
+                            $pkgDisplay = $hasDescriptiveName
+                                ? $pkgName
+                                : ($qtyVal > 0 ? number_format($qtyVal) : ($pkgName ?: '-'));
                             $baseAmt = $item->subtotal > 0
                                 ? $item->subtotal
-                                : (($item->package > 0 && $item->price > 0) ? ($item->package * $item->price) : 0);
+                                : (($qtyVal > 0 && $item->price > 0) ? ($qtyVal * $item->price) : 0);
                         @endphp
                         <tr>
                             <td>{{ $index + 1 }}</td>
                             <td>
                                 <strong class="text-dark">{{ $pkgDisplay }}</strong>
+                                @if($hasDescriptiveName && $qtyVal > 0)
+                                    <div class="text-muted small">Qty: {{ number_format($qtyVal) }}</div>
+                                @endif
                             </td>
                             <td class="text-end">₹{{ number_format($item->price, 2) }}</td>
                             <td class="text-end fw-semibold text-dark">₹{{ number_format($baseAmt, 2) }}</td>

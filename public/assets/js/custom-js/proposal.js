@@ -138,22 +138,33 @@ $(document).ready(function () {
     // -------------------------------------------------------------
     // 2. Product Package Row Management & Real-time Calculation
     // -------------------------------------------------------------
+    function escapeAttr(val) {
+        return String(val === undefined || val === null ? '' : val).replace(/"/g, '&quot;');
+    }
+
     function addProductRow(data = null) {
-        const pkgVal = data ? (data.package !== undefined && data.package !== null ? data.package : (data.product_package || '')) : '';
-        const price = data ? (data.price !== undefined ? parseFloat(data.price) : '') : '';
-        const subtotal = data ? (data.subtotal !== undefined ? parseFloat(data.subtotal).toFixed(2) : '') : '';
-        const taxPct = data ? (data.tax_percentage !== undefined ? parseFloat(data.tax_percentage).toFixed(0) : '18') : '18';
-        const taxAmt = data ? (data.tax_amount !== undefined ? parseFloat(data.tax_amount).toFixed(2) : '') : '';
-        const amount = data ? (data.amount !== undefined ? parseFloat(data.amount).toFixed(2) : '') : '';
+        const rawQty = data ? (data.package !== undefined && data.package !== null && data.package !== '' ? parseFloat(data.package) : '') : '';
+        const rawName = data ? (data.product_package !== undefined && data.product_package !== null && String(data.product_package).trim() !== '' ? String(data.product_package).trim() : (rawQty !== '' ? String(rawQty) : '')) : '';
+        const pkgQty = rawQty !== '' ? rawQty : (rawName !== '' ? 1 : '');
+        const price = data && data.price !== undefined && data.price !== null && data.price !== '' ? parseFloat(data.price) : '';
+        const subtotal = data && data.subtotal !== undefined && data.subtotal !== null && data.subtotal !== '' ? parseFloat(data.subtotal).toFixed(2) : '';
+        const taxPct = data && data.tax_percentage !== undefined && data.tax_percentage !== null && data.tax_percentage !== '' ? parseFloat(data.tax_percentage).toFixed(0) : '18';
+        const taxAmt = data && data.tax_amount !== undefined && data.tax_amount !== null && data.tax_amount !== '' ? parseFloat(data.tax_amount).toFixed(2) : '';
+        const amount = data && data.amount !== undefined && data.amount !== null && data.amount !== '' ? parseFloat(data.amount).toFixed(2) : '';
 
         const rowHtml = `
             <tr class="item-row" data-row-idx="${itemRowIndex}">
                 <td>
-                    <input type="number" step="any" min="0" class="form-control form-control-sm item-pkg"
+                    <input type="text" class="form-control form-control-sm item-product-pkg"
+                        name="items[${itemRowIndex}][product_package]"
+                        value="${escapeAttr(rawName)}"
+                        placeholder="e.g. 10K SMS, FB/Insta Plan, Custom Software" required>
+                </td>
+                <td>
+                    <input type="number" step="any" min="0" class="form-control form-control-sm item-pkg text-end"
                         name="items[${itemRowIndex}][package]"
-                        value="${pkgVal}"
-                        placeholder="e.g. 200000" required>
-                    <input type="hidden" name="items[${itemRowIndex}][product_package]" class="item-product-pkg" value="${pkgVal}">
+                        value="${pkgQty}"
+                        placeholder="1" required>
                 </td>
                 <td>
                     <div class="input-group input-group-sm">
@@ -162,7 +173,7 @@ $(document).ready(function () {
                             class="form-control form-control-sm item-price text-end"
                             name="items[${itemRowIndex}][price]"
                             value="${price}"
-                            placeholder="0.14" required>
+                            placeholder="0.50 / 15000" required>
                     </div>
                 </td>
                 <td>
@@ -217,8 +228,10 @@ $(document).ready(function () {
         $('#proposalItemsTbody').append(rowHtml);
         itemRowIndex++;
 
-        recalculateRow($('#proposalItemsTbody tr.item-row:last'));
+        const $lastRow = $('#proposalItemsTbody tr.item-row:last');
+        recalculateRow($lastRow);
         updateSummaryTotals();
+        return $lastRow;
     }
 
     function recalculateRow($row) {
@@ -226,9 +239,7 @@ $(document).ready(function () {
         const priceVal = parseFloat($row.find('.item-price').val()) || 0;
         const taxPctVal = parseFloat($row.find('.item-tax-pct').val()) || 0;
 
-        $row.find('.item-product-pkg').val(pkgVal > 0 ? pkgVal : '');
-
-        // Base Amount = Package * Paisa
+        // Base Amount = Qty * Unit Price
         const baseAmt = Math.round((pkgVal * priceVal) * 100) / 100;
         // Tax Amount = (Base Amount * Tax %) / 100
         const taxAmt = Math.round(((baseAmt * taxPctVal) / 100) * 100) / 100;
@@ -309,7 +320,7 @@ $(document).ready(function () {
         $badge.text(custType).removeClass('bg-label-info bg-label-warning')
             .addClass(custType === 'reseller' ? 'bg-label-warning' : 'bg-label-info');
 
-        // Fetch prices for all selected requirements
+        // Fetch prices & pricing_type for all selected requirements
         let requests = reqIds.map(function (id) {
             let reqName = $(`#lead_requirement_id option[value="${id}"]`).text().trim() || 'Requirement #' + id;
             return $.ajax({
@@ -320,81 +331,123 @@ $(document).ready(function () {
                 return {
                     reqId: id,
                     reqName: reqName,
+                    pricingType: res.pricing_type || 'slab',
                     data: (res.status && res.data) ? res.data : []
                 };
             }).catch(function () {
                 return {
                     reqId: id,
                     reqName: reqName,
+                    pricingType: 'slab',
                     data: []
                 };
             });
         });
 
         Promise.all(requests).then(function (results) {
-            let hasAnySlabs = false;
+            let hasAnyItems = false;
             let groupsHtml = '';
 
             results.forEach(function (item) {
-                if (item.data && item.data.length > 0) {
-                    hasAnySlabs = true;
-                    let btnsHtml = '';
+                let pType = item.pricingType || 'slab';
 
-                    item.data.forEach(function (slab) {
-                        let isReseller = slab.customer_type === 'reseller';
-                        let isUser = slab.customer_type === 'user';
-                        let btnOutlineClass = isReseller ? 'btn-outline-warning text-dark' : 'btn-outline-primary';
-                        let typeBadge = isReseller 
-                            ? '<span class="badge bg-warning text-white me-1 fs-tiny py-0 px-1">Reseller</span>' 
-                            : (isUser ? '<span class="badge bg-primary text-white me-1 fs-tiny py-0 px-1">User</span>' : '<span class="badge bg-secondary text-white me-1 fs-tiny py-0 px-1">All</span>');
-
-                        btnsHtml += `
-                            <button type="button" class="btn btn-xs ${btnOutlineClass} btn-quick-add-slab shadow-none py-1 px-2 d-inline-flex align-items-center"
-                                data-qty="${slab.quantity}"
-                                data-price="${slab.unit_price_paisa}"
-                                data-subtotal="${slab.subtotal}"
-                                data-tax-pct="${slab.tax_percentage}"
-                                data-tax-amt="${slab.tax_amount}"
-                                data-total="${slab.total_amount}"
-                                title="${item.reqName} - ${slab.package_name || slab.quantity}: Qty ${slab.quantity} @ ₹${slab.unit_price_paisa} + ${slab.tax_percentage}% GST = ₹${slab.total_amount}">
-                                <i class="bx bx-plus me-1 text-primary"></i>${typeBadge}<strong>${slab.package_name || slab.quantity}</strong>&nbsp;<span class="text-muted">(₹${parseFloat(slab.unit_price_paisa).toFixed(2)} | ₹${parseFloat(slab.total_amount).toLocaleString('en-IN')})</span>
-                            </button>
-                        `;
-                    });
-
-                    // Build summary tags for slabs in this requirement
-                    let userSlabsCount = item.data.filter(s => s.customer_type === 'user').length;
-                    let resellerSlabsCount = item.data.filter(s => s.customer_type === 'reseller').length;
-                    let countLabels = [];
-                    if (userSlabsCount > 0) countLabels.push(`${userSlabsCount} User`);
-                    if (resellerSlabsCount > 0) countLabels.push(`${resellerSlabsCount} Reseller`);
-                    let countText = countLabels.length > 0 ? countLabels.join(', ') + ' slab(s)' : `${item.data.length} slab(s)`;
-
-                    let matchingCount = item.data.filter(s => s.customer_type === custType || s.customer_type === 'all').length;
-                    let fallbackBadge = (matchingCount === 0 && item.data.length > 0)
-                        ? `<span class="badge bg-label-warning ms-2"><i class="bx bx-info-circle me-1"></i>Showing available ${item.data[0].customer_type} slab(s)</span>` 
-                        : '';
-
+                if (pType === 'custom' || (!item.data || item.data.length === 0)) {
+                    hasAnyItems = true;
+                    let modeLabel = pType === 'custom' ? 'Custom Quote' : 'No Fixed Slabs';
                     groupsHtml += `
                         <div class="p-2 border rounded bg-white shadow-sm mb-2">
                             <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-1">
-                                <div class="d-flex align-items-center flex-wrap">
-                                    <span class="badge bg-label-primary fw-bold">
-                                        <i class="bx bx-tag-alt me-1"></i>${item.reqName}
-                                    </span>
-                                    ${fallbackBadge}
+                                <div class="d-flex align-items-center flex-wrap gap-1">
+                                    <span class="badge bg-label-primary fw-bold"><i class="bx bx-tag-alt me-1"></i>${item.reqName}</span>
+                                    <span class="badge bg-label-dark">${modeLabel}</span>
                                 </div>
-                                <small class="text-muted fw-semibold">${countText}</small>
+                                <small class="text-muted">Enter custom price directly in table</small>
                             </div>
-                            <div class="d-flex align-items-center flex-wrap gap-2">
-                                ${btnsHtml}
+                            <div>
+                                <button type="button" class="btn btn-xs btn-outline-dark btn-quick-add-slab shadow-none py-1 px-2 d-inline-flex align-items-center"
+                                    data-pkg-name="${escapeAttr(item.reqName)}"
+                                    data-qty="1"
+                                    data-price=""
+                                    data-tax-pct="18">
+                                    <i class="bx bx-plus me-1"></i> Add <strong>${item.reqName}</strong> Row (Custom Quote)
+                                </button>
                             </div>
                         </div>
                     `;
+                    return;
                 }
+
+                hasAnyItems = true;
+                let btnsHtml = '';
+
+                item.data.forEach(function (slab) {
+                    let isReseller = slab.customer_type === 'reseller';
+                    let isUser = slab.customer_type === 'user';
+                    let btnOutlineClass = isReseller ? 'btn-outline-warning text-dark' : 'btn-outline-primary';
+                    let typeBadge = isReseller 
+                        ? '<span class="badge bg-warning text-white me-1 fs-tiny py-0 px-1">Reseller</span>' 
+                        : (isUser ? '<span class="badge bg-primary text-white me-1 fs-tiny py-0 px-1">User</span>' : '<span class="badge bg-secondary text-white me-1 fs-tiny py-0 px-1">All</span>');
+
+                    let qtyForRow = pType === 'fixed' ? (parseFloat(slab.quantity) > 0 ? slab.quantity : 1) : slab.quantity;
+                    let pkgLabelForRow = pType === 'fixed'
+                        ? `${item.reqName} - ${slab.package_name || 'Plan'}`
+                        : (slab.package_name || slab.quantity);
+                    let priceDisplay = pType === 'fixed'
+                        ? `₹${parseFloat(slab.total_amount).toLocaleString('en-IN')}`
+                        : `₹${parseFloat(slab.unit_price_paisa).toFixed(2)} | ₹${parseFloat(slab.total_amount).toLocaleString('en-IN')}`;
+
+                    btnsHtml += `
+                        <button type="button" class="btn btn-xs ${btnOutlineClass} btn-quick-add-slab shadow-none py-1 px-2 d-inline-flex align-items-center"
+                            data-pkg-name="${escapeAttr(pkgLabelForRow)}"
+                            data-qty="${qtyForRow}"
+                            data-price="${slab.unit_price_paisa}"
+                            data-subtotal="${slab.subtotal}"
+                            data-tax-pct="${slab.tax_percentage}"
+                            data-tax-amt="${slab.tax_amount}"
+                            data-total="${slab.total_amount}"
+                            title="${item.reqName} - ${slab.package_name || slab.quantity}: Qty ${qtyForRow} @ ₹${slab.unit_price_paisa} + ${slab.tax_percentage}% GST = ₹${slab.total_amount}">
+                            <i class="bx bx-plus me-1 text-primary"></i>${typeBadge}<strong>${slab.package_name || slab.quantity}</strong>&nbsp;<span class="text-muted">(${priceDisplay})</span>
+                        </button>
+                    `;
+                });
+
+                // Build summary tags for slabs/plans in this requirement
+                let userSlabsCount = item.data.filter(s => s.customer_type === 'user').length;
+                let resellerSlabsCount = item.data.filter(s => s.customer_type === 'reseller').length;
+                let countLabels = [];
+                if (userSlabsCount > 0) countLabels.push(`${userSlabsCount} User`);
+                if (resellerSlabsCount > 0) countLabels.push(`${resellerSlabsCount} Reseller`);
+                let unitWord = pType === 'fixed' ? 'plan(s)' : 'slab(s)';
+                let countText = countLabels.length > 0 ? countLabels.join(', ') + ` ${unitWord}` : `${item.data.length} ${unitWord}`;
+
+                let matchingCount = item.data.filter(s => s.customer_type === custType || s.customer_type === 'all').length;
+                let fallbackBadge = (matchingCount === 0 && item.data.length > 0)
+                    ? `<span class="badge bg-label-warning ms-2"><i class="bx bx-info-circle me-1"></i>Showing available ${item.data[0].customer_type} ${unitWord}</span>` 
+                    : '';
+                let typeModeBadge = pType === 'fixed'
+                    ? '<span class="badge bg-label-success ms-1">Fixed Plans</span>'
+                    : '';
+
+                groupsHtml += `
+                    <div class="p-2 border rounded bg-white shadow-sm mb-2">
+                        <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-1">
+                            <div class="d-flex align-items-center flex-wrap">
+                                <span class="badge bg-label-primary fw-bold">
+                                    <i class="bx bx-tag-alt me-1"></i>${item.reqName}
+                                </span>
+                                ${typeModeBadge}
+                                ${fallbackBadge}
+                            </div>
+                            <small class="text-muted fw-semibold">${countText}</small>
+                        </div>
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            ${btnsHtml}
+                        </div>
+                    </div>
+                `;
             });
 
-            if (hasAnySlabs) {
+            if (hasAnyItems) {
                 $container.html(groupsHtml);
                 $wrapper.removeClass('d-none');
             } else {
@@ -409,33 +462,45 @@ $(document).ready(function () {
         loadRequirementSlabs();
     });
 
-    // Quick-add pre-configured slab button click
+    // Quick-add pre-configured slab / fixed plan / custom row button click
     $(document).on('click', '.btn-quick-add-slab', function () {
+        const rawPrice = $(this).data('price');
+        const hasPrice = rawPrice !== undefined && rawPrice !== null && String(rawPrice) !== '';
+
         let slabData = {
-            package: $(this).data('qty'),
-            price: $(this).data('price'),
-            subtotal: $(this).data('subtotal'),
-            tax_percentage: $(this).data('tax-pct'),
-            tax_amount: $(this).data('tax-amt'),
-            amount: $(this).data('total')
+            product_package: $(this).data('pkg-name') || '',
+            package: $(this).data('qty') || 1,
+            price: hasPrice ? rawPrice : '',
+            subtotal: hasPrice ? $(this).data('subtotal') : '',
+            tax_percentage: $(this).data('tax-pct') !== undefined ? $(this).data('tax-pct') : 18,
+            tax_amount: hasPrice ? $(this).data('tax-amt') : '',
+            amount: hasPrice ? $(this).data('total') : ''
         };
 
         // If current items table has only 1 row and it is empty, fill it instead of appending new row
         let $rows = $('#proposalItemsTbody tr.item-row');
         if ($rows.length === 1) {
-            let firstPkg = $rows.first().find('.item-pkg').val();
-            let firstPrice = $rows.first().find('.item-price').val();
-            if (!firstPkg && !firstPrice) {
-                $rows.first().find('.item-pkg').val(slabData.package);
-                $rows.first().find('.item-price').val(slabData.price);
-                $rows.first().find('.item-tax-pct').val(slabData.tax_percentage);
-                recalculateRow($rows.first());
+            let $first = $rows.first();
+            let firstPkgName = $.trim($first.find('.item-product-pkg').val());
+            let firstPrice = $.trim($first.find('.item-price').val());
+            if (!firstPkgName && !firstPrice) {
+                $first.find('.item-product-pkg').val(slabData.product_package);
+                $first.find('.item-pkg').val(slabData.package);
+                $first.find('.item-price').val(slabData.price);
+                $first.find('.item-tax-pct').val(slabData.tax_percentage);
+                recalculateRow($first);
                 updateSummaryTotals();
+                if (!hasPrice) {
+                    $first.find('.item-price').focus();
+                }
                 return;
             }
         }
 
-        addProductRow(slabData);
+        let $newRow = addProductRow(slabData);
+        if (!hasPrice && $newRow) {
+            $newRow.find('.item-price').focus();
+        }
     });
 
     // -------------------------------------------------------------
@@ -1011,13 +1076,16 @@ $(document).ready(function () {
                 let itemsHtml = '';
                 if (p.items && p.items.length > 0) {
                     p.items.forEach((item, idx) => {
-                        const pkgDisplay = item.package !== undefined && item.package !== null && !isNaN(item.package) && Number(item.package) > 0
-                            ? Number(item.package).toLocaleString('en-IN')
-                            : (item.product_package || '-');
+                        const qtyVal = item.package !== undefined && item.package !== null && !isNaN(item.package) ? Number(item.package) : 0;
+                        const prodPkgName = item.product_package ? String(item.product_package).trim() : '';
+                        const hasDescriptiveName = prodPkgName !== '' && (isNaN(prodPkgName) || Number(prodPkgName) !== qtyVal);
+                        const pkgDisplay = hasDescriptiveName
+                            ? `<strong>${prodPkgName}</strong>` + (qtyVal > 0 ? `<br><small class="text-muted">Qty: ${qtyVal.toLocaleString('en-IN')}</small>` : '')
+                            : `<strong>${qtyVal > 0 ? qtyVal.toLocaleString('en-IN') : (prodPkgName || '-')}</strong>`;
                         const price = '₹' + parseFloat(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
                         const baseAmtVal = item.subtotal !== undefined && item.subtotal !== null && !isNaN(item.subtotal) && Number(item.subtotal) > 0
                             ? parseFloat(item.subtotal)
-                            : (parseFloat(item.package || 0) * parseFloat(item.price || 0));
+                            : (qtyVal * parseFloat(item.price || 0));
                         const baseAmt = '₹' + baseAmtVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                         const taxAmt = '₹' + parseFloat(item.tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                         const lineAmt = '₹' + parseFloat(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1025,7 +1093,7 @@ $(document).ready(function () {
                         itemsHtml += `
                             <tr>
                                 <td class="text-center">${idx + 1}</td>
-                                <td><strong>${pkgDisplay}</strong></td>
+                                <td>${pkgDisplay}</td>
                                 <td class="text-end">${price}</td>
                                 <td class="text-end fw-semibold text-dark">${baseAmt}</td>
                                 <td class="text-center">${parseFloat(item.tax_percentage || 0)}%</td>

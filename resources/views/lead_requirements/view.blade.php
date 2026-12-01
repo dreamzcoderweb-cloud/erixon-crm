@@ -52,12 +52,21 @@
                     </div>
                     <div class="modal-body p-4">
                         <div class="row g-3 mb-3">
-                            <div class="col-md-8">
+                            <div class="col-md-5">
                                 <label class="form-label fw-semibold">Requirement Name <span class="text-danger">*</span></label>
-                                <input type="text" name="name" class="form-control" placeholder="e.g. Bulk Voicecall, Bulk SMS, CRM Software, IVR" required>
+                                <input type="text" name="name" class="form-control" placeholder="e.g. Bulk Voicecall, Digital Marketing, CRM Software" required>
                                 <div class="invalid-feedback"></div>
                             </div>
                             <div class="col-md-4">
+                                <label class="form-label fw-semibold">Pricing Type <span class="text-danger">*</span></label>
+                                <select name="pricing_type" class="form-select pricing-type-select" required>
+                                    <option value="slab" selected>Quantity / Unit Slabs (Bulk SMS, Voicecall)</option>
+                                    <option value="fixed">Fixed Plan / Service (Digital Marketing, Website)</option>
+                                    <option value="custom">Custom Quote / No Fixed Price (Software)</option>
+                                </select>
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-3">
                                 <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
                                 <select name="status" class="form-select" required>
                                     <option value="1">Active</option>
@@ -67,15 +76,21 @@
                             </div>
                         </div>
 
+                        <!-- Custom Quote Notice -->
+                        <div class="custom-pricing-notice alert alert-info border border-info d-none mt-3 mb-0">
+                            <i class="bx bx-info-circle me-1 fs-5 align-middle"></i>
+                            <strong>Custom Quote Mode:</strong> Pre-configured pricing slabs are not required. Sales team can directly enter custom service description &amp; price when creating a Proposal.
+                        </div>
+
                         <!-- Pricing & Package Slabs Section -->
-                        <div class="border-top pt-3 mt-3">
+                        <div class="border-top pt-3 mt-3 pricing-slabs-section">
                             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                                 <div>
-                                    <h6 class="fw-bold mb-0 text-primary"><i class="bx bx-purchase-tag-alt me-1"></i> Pricing & Package Slabs</h6>
-                                    <small class="text-muted">Configure customer specific slabs (User / Reseller / All)</small>
+                                    <h6 class="fw-bold mb-0 text-primary pricing-section-title"><i class="bx bx-purchase-tag-alt me-1"></i> Pricing &amp; Package Slabs</h6>
+                                    <small class="text-muted pricing-section-subtitle">Configure customer specific slabs (User / Reseller / All)</small>
                                 </div>
                                 <button type="button" class="btn btn-sm btn-outline-primary add-price-row-btn">
-                                    <i class="bx bx-plus me-1"></i> Add Price Slab
+                                    <i class="bx bx-plus me-1"></i> <span class="add-slab-btn-label">Add Price Slab</span>
                                 </button>
                             </div>
 
@@ -84,9 +99,9 @@
                                     <thead class="table-light">
                                         <tr>
                                             <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
-                                            <th style="min-width: 130px;">Package Name <span class="text-danger">*</span></th>
-                                            <th style="min-width: 110px;">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Price (₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 160px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
+                                            <th style="min-width: 110px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
+                                            <th style="min-width: 130px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
                                             <th style="min-width: 120px;">Subtotal (₹)</th>
                                             <th style="min-width: 90px;">Tax (%)</th>
                                             <th style="min-width: 110px;">Tax Amt (₹)</th>
@@ -99,7 +114,7 @@
                                     </tbody>
                                 </table>
                             </div>
-                            <small class="text-muted d-block mt-2"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity × Paisa (Price ₹); Total = Subtotal + Tax Amount</small>
+                            <small class="text-muted d-block mt-2 pricing-formula-note"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity × Paisa (Price ₹); Total = Subtotal + Tax Amount</small>
                         </div>
                     </div>
                     <div class="modal-footer bg-light border-top py-3 gap-2">
@@ -134,12 +149,21 @@
                     </div>
                     <div class="modal-body p-4">
                         <div class="row g-3 mb-3">
-                            <div class="col-md-8">
+                            <div class="col-md-5">
                                 <label class="form-label fw-semibold">Requirement Name <span class="text-danger">*</span></label>
                                 <input type="text" name="name" id="edit_requirement_name" class="form-control" placeholder="Enter requirement name" required>
                                 <div class="invalid-feedback"></div>
                             </div>
                             <div class="col-md-4">
+                                <label class="form-label fw-semibold">Pricing Type <span class="text-danger">*</span></label>
+                                <select name="pricing_type" id="edit_requirement_pricing_type" class="form-select pricing-type-select" required>
+                                    <option value="slab">Quantity / Unit Slabs (Bulk SMS, Voicecall)</option>
+                                    <option value="fixed">Fixed Plan / Service (Digital Marketing, Website)</option>
+                                    <option value="custom">Custom Quote / No Fixed Price (Software)</option>
+                                </select>
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-3">
                                 <label class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
                                 <select name="status" id="edit_requirement_status" class="form-select" required>
                                     <option value="1">Active</option>
@@ -149,15 +173,21 @@
                             </div>
                         </div>
 
+                        <!-- Custom Quote Notice -->
+                        <div class="custom-pricing-notice alert alert-info border border-info d-none mt-3 mb-0">
+                            <i class="bx bx-info-circle me-1 fs-5 align-middle"></i>
+                            <strong>Custom Quote Mode:</strong> Pre-configured pricing slabs are not required. Sales team can directly enter custom service description &amp; price when creating a Proposal.
+                        </div>
+
                         <!-- Pricing & Package Slabs Section -->
-                        <div class="border-top pt-3 mt-3">
+                        <div class="border-top pt-3 mt-3 pricing-slabs-section">
                             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                                 <div>
-                                    <h6 class="fw-bold mb-0 text-primary"><i class="bx bx-purchase-tag-alt me-1"></i> Pricing & Package Slabs</h6>
-                                    <small class="text-muted">Configure customer specific slabs (User / Reseller / All)</small>
+                                    <h6 class="fw-bold mb-0 text-primary pricing-section-title"><i class="bx bx-purchase-tag-alt me-1"></i> Pricing &amp; Package Slabs</h6>
+                                    <small class="text-muted pricing-section-subtitle">Configure customer specific slabs (User / Reseller / All)</small>
                                 </div>
                                 <button type="button" class="btn btn-sm btn-outline-primary add-price-row-btn">
-                                    <i class="bx bx-plus me-1"></i> Add Price Slab
+                                    <i class="bx bx-plus me-1"></i> <span class="add-slab-btn-label">Add Price Slab</span>
                                 </button>
                             </div>
 
@@ -166,9 +196,9 @@
                                     <thead class="table-light">
                                         <tr>
                                             <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
-                                            <th style="min-width: 130px;">Package Name <span class="text-danger">*</span></th>
-                                            <th style="min-width: 110px;">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Price (₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 160px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
+                                            <th style="min-width: 110px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
+                                            <th style="min-width: 130px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
                                             <th style="min-width: 120px;">Subtotal (₹)</th>
                                             <th style="min-width: 90px;">Tax (%)</th>
                                             <th style="min-width: 110px;">Tax Amt (₹)</th>
@@ -181,7 +211,7 @@
                                     </tbody>
                                 </table>
                             </div>
-                            <small class="text-muted d-block mt-2"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity ×  Price (₹); Total = Subtotal + Tax Amount</small>
+                            <small class="text-muted d-block mt-2 pricing-formula-note"><i class="bx bx-info-circle me-1"></i>Subtotal = Quantity × Price (₹); Total = Subtotal + Tax Amount</small>
                         </div>
                     </div>
                     <div class="modal-footer bg-light border-top py-3 gap-2">

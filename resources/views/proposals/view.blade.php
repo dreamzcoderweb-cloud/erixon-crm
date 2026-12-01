@@ -350,15 +350,16 @@
                     </div>
 
                     <div class="table-responsive border rounded bg-white">
-                        <table class="table table-bordered align-middle mb-0" id="proposalItemsTable" style="min-width: 950px;">
+                        <table class="table table-bordered align-middle mb-0" id="proposalItemsTable" style="min-width: 1020px;">
                             <thead class="table-light">
                                 <tr>
-                                    <th style="min-width: 200px;">Package <span class="text-danger">*</span></th>
-                                    <th style="width: 160px; min-width: 150px;">Price (₹) <span class="text-danger">*</span></th>
+                                    <th style="min-width: 220px;">Package / Service Name <span class="text-danger">*</span></th>
+                                    <th style="width: 115px; min-width: 105px;" class="text-end">Qty <span class="text-danger">*</span></th>
+                                    <th style="width: 155px; min-width: 145px;">Price (₹) <span class="text-danger">*</span></th>
                                     <th>Amount (₹)</th>
-                                    <th style="width: 125px; min-width: 115px;" class="text-center">Tax (%)</th>
-                                    <th style="width: 150px; min-width: 140px;">Tax Amount (₹)</th>
-                                    <th style="width: 160px; min-width: 150px;">Total Amount (₹)</th>
+                                    <th style="width: 120px; min-width: 110px;" class="text-center">Tax (%)</th>
+                                    <th style="width: 145px; min-width: 135px;">Tax Amount (₹)</th>
+                                    <th style="width: 155px; min-width: 145px;">Total Amount (₹)</th>
                                     <th style="width: 50px;" class="text-center"><i class="bx bx-trash"></i></th>
                                 </tr>
                             </thead>
@@ -367,17 +368,17 @@
                             </tbody>
                             <tfoot class="table-light">
                                 <tr>
-                                    <th class="text-end fw-bold" colspan="2">Subtotal:</th>
+                                    <th class="text-end fw-bold" colspan="3">Subtotal:</th>
                                     <th colspan="4" class="fw-bold text-dark fs-6" id="summarySubtotal">₹0.00</th>
                                     <th></th>
                                 </tr>
                                 <tr>
-                                    <th class="text-end fw-bold" colspan="2">Total Tax:</th>
+                                    <th class="text-end fw-bold" colspan="3">Total Tax:</th>
                                     <th colspan="4" class="fw-bold text-muted fs-6" id="summaryTax">₹0.00</th>
                                     <th></th>
                                 </tr>
                                 <tr class="table-primary">
-                                    <th class="text-end fw-bolder fs-5 text-primary" colspan="2">Grand Total Amount:</th>
+                                    <th class="text-end fw-bolder fs-5 text-primary" colspan="3">Grand Total Amount:</th>
                                     <th colspan="4" class="fw-bolder fs-5 text-primary" id="summaryTotalAmount">₹0.00</th>
                                     <th></th>
                                 </tr>

@@ -114,4 +114,64 @@ class Proposal extends Model
               ->orWhere('created_by', $userId);
         });
     }
+
+    /**
+     * Normalize proposal items and compute subtotal, total_tax, and total_amount in a single pass.
+     * Supports unit quantity slabs (`package` qty + optional `product_package` label)
+     * as well as fixed/custom services (`product_package` name + default `package` qty = 1).
+     */
+    public static function prepareItemsAndTotals(array $rawItems): array
+    {
+        $subtotal = 0;
+        $totalTax = 0;
+        $totalAmount = 0;
+        $normalized = [];
+
+        foreach ($rawItems as $item) {
+            $pkgLabelRaw = isset($item['product_package']) ? trim((string) $item['product_package']) : '';
+            $qtyRaw = $item['package'] ?? null;
+
+            if ($qtyRaw !== null && $qtyRaw !== '') {
+                $packageQty = (float) str_replace(',', '', (string) $qtyRaw);
+            } elseif ($pkgLabelRaw !== '' && is_numeric(str_replace(',', '', $pkgLabelRaw))) {
+                $packageQty = (float) str_replace(',', '', $pkgLabelRaw);
+            } else {
+                $packageQty = 1.0;
+            }
+
+            $productPackage = $pkgLabelRaw !== '' ? $pkgLabelRaw : (string) $packageQty;
+
+            $paisa = (float) ($item['price'] ?? 0);
+            $itemSubtotal = round($packageQty * $paisa, 2);
+
+            $taxPct = (float) ($item['tax_percentage'] ?? 0);
+            $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
+                ? (float) $item['tax_amount']
+                : round(($itemSubtotal * $taxPct) / 100, 2);
+            $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
+                ? (float) $item['amount']
+                : round($itemSubtotal + $taxAmt, 2);
+
+            $subtotal += $itemSubtotal;
+            $totalTax += $taxAmt;
+            $totalAmount += $lineAmt;
+
+            $normalized[] = [
+                'package'         => $packageQty,
+                'product_package' => $productPackage,
+                'price'           => $paisa,
+                'subtotal'        => $itemSubtotal,
+                'tax_percentage'  => $taxPct,
+                'tax_amount'      => $taxAmt,
+                'amount'          => $lineAmt,
+            ];
+        }
+
+        return [
+            'subtotal'     => round($subtotal, 2),
+            'total_tax'    => round($totalTax, 2),
+            'total_amount' => round($totalAmount, 2),
+            'items'        => $normalized,
+        ];
+    }
 }

@@ -15,6 +15,7 @@ class LeadRequirement extends Model
 
     protected $fillable = [
         'name',
+        'pricing_type',
         'status',
     ];
 

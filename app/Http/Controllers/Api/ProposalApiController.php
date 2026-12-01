@@ -115,14 +115,15 @@ class ProposalApiController extends Controller
             }])
             ->where('status', 1)
             ->orderBy('name', 'asc')
-            ->get(['lead_requirements_id', 'name'])
+            ->get(['lead_requirements_id', 'name', 'pricing_type'])
             ->map(function ($req) use ($preferredType) {
                 return [
-                    'id'     => (int) $req->lead_requirements_id,
-                    'value'  => (int) $req->lead_requirements_id,
-                    'name'   => $req->name,
-                    'label'  => $req->name,
-                    'prices' => $this->formatSortedSlabs($req->prices, $preferredType),
+                    'id'           => (int) $req->lead_requirements_id,
+                    'value'        => (int) $req->lead_requirements_id,
+                    'name'         => $req->name,
+                    'label'        => $req->name,
+                    'pricing_type' => $req->pricing_type ?? 'slab',
+                    'prices'       => $this->formatSortedSlabs($req->prices, $preferredType),
                 ];
             })->values();
 
@@ -174,6 +175,7 @@ class ProposalApiController extends Controller
 
         // Single requirement route: /api/v1/lead-requirements/{id}/prices
         if ($id !== null) {
+            $requirement = LeadRequirement::find($id);
             $query = LeadRequirementPrice::where('lead_requirement_id', $id)->where('status', 1);
             if ($request->boolean('strict') && !empty($customerType)) {
                 $query->forCustomerType($customerType);
@@ -181,9 +183,11 @@ class ProposalApiController extends Controller
             $slabs = $this->formatSortedSlabs($query->orderBy('quantity', 'asc')->get(), $customerType);
 
             return response()->json([
-                'status'  => true,
-                'message' => 'Requirement pricing slabs retrieved successfully.',
-                'data'    => $slabs,
+                'status'           => true,
+                'message'          => 'Requirement pricing slabs retrieved successfully.',
+                'pricing_type'     => $requirement?->pricing_type ?? 'slab',
+                'requirement_name' => $requirement?->name ?? '',
+                'data'             => $slabs,
             ]);
         }
 
@@ -211,6 +215,7 @@ class ProposalApiController extends Controller
             return [
                 'lead_requirement_id'   => (int) $req->lead_requirements_id,
                 'lead_requirement_name' => $req->name,
+                'pricing_type'          => $req->pricing_type ?? 'slab',
                 'slabs'                 => $this->formatSortedSlabs($req->prices, $customerType),
             ];
         })->values();
@@ -562,50 +567,11 @@ class ProposalApiController extends Controller
     }
 
     /**
-     * Normalize line items and compute aggregate proposal totals in a single pass.
+     * Normalize line items and compute aggregate proposal totals via shared Proposal helper.
      */
     private function prepareItemsAndTotals(array $rawItems): array
     {
-        $subtotal = 0;
-        $totalTax = 0;
-        $totalAmount = 0;
-        $normalized = [];
-
-        foreach ($rawItems as $item) {
-            $packageRaw = $item['package'] ?? $item['product_package'] ?? 0;
-            $packageQty = (float) str_replace(',', '', (string) $packageRaw);
-            $paisa = (float) ($item['price'] ?? 0);
-            $itemSubtotal = round($packageQty * $paisa, 2);
-
-            $taxPct = (float) ($item['tax_percentage'] ?? 0);
-            $taxAmt = isset($item['tax_amount']) && $item['tax_amount'] !== '' && $item['tax_amount'] !== null
-                ? (float) $item['tax_amount']
-                : round(($itemSubtotal * $taxPct) / 100, 2);
-            $lineAmt = isset($item['amount']) && $item['amount'] !== '' && $item['amount'] !== null
-                ? (float) $item['amount']
-                : round($itemSubtotal + $taxAmt, 2);
-
-            $subtotal += $itemSubtotal;
-            $totalTax += $taxAmt;
-            $totalAmount += $lineAmt;
-
-            $normalized[] = [
-                'package'         => $packageQty,
-                'product_package' => (string) ($packageRaw ?: $packageQty),
-                'price'           => $paisa,
-                'subtotal'        => $itemSubtotal,
-                'tax_percentage'  => $taxPct,
-                'tax_amount'      => $taxAmt,
-                'amount'          => $lineAmt,
-            ];
-        }
-
-        return [
-            'subtotal'     => round($subtotal, 2),
-            'total_tax'    => round($totalTax, 2),
-            'total_amount' => round($totalAmount, 2),
-            'items'        => $normalized,
-        ];
+        return Proposal::prepareItemsAndTotals($rawItems);
     }
 
     /**
