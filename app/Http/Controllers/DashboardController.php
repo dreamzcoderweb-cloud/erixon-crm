@@ -31,10 +31,14 @@ class DashboardController extends Controller
                 ->first();
         }
 
-        // 1. Customers Module
-        $data['totalcustomers']    = Customer::forUser($user)->qualifiedForCustomerList()->count();
-        $data['activecustomers']   = Customer::forUser($user)->qualifiedForCustomerList()->where('status', 1)->count();
-        $data['inactivecustomers'] = Customer::forUser($user)->qualifiedForCustomerList()->where('status', 0)->count();
+        // 1. Unified Summary (Calls, Customers, Leads, Follow-ups) scoped by logged-in user role hierarchy
+        $summary = CallLog::getSummaryForUser($user, 'day');
+        $data['callsSummary'] = $summary;
+
+        // Customers Module (All-Time user-scoped counts)
+        $data['totalcustomers']    = $summary['total_customers'];
+        $data['activecustomers']   = $summary['active_customers'];
+        $data['inactivecustomers'] = $summary['inactive_customers'];
 
         // 2. Staff Module (Excluding Admin / Super Admin)
         $data['totalstaff'] = User::whereDoesntHave('roles', function ($query) {
@@ -63,10 +67,10 @@ class DashboardController extends Controller
         $data['totalbranches'] = Branch::where('status', 1)->count();
         $data['totalteams'] = Team::where('status', 1)->count();
 
-        // 4. Leads Module
-        $data['totalleads']    = Lead::forUser($user)->count();
-        $data['activeleads']   = Lead::forUser($user)->where('status', 1)->count();
-        $data['inactiveleads'] = Lead::forUser($user)->where('status', 0)->count();
+        // 4. Leads Module (All-Time user-scoped counts)
+        $data['totalleads']    = $summary['total_leads'];
+        $data['activeleads']   = $summary['active_leads'];
+        $data['inactiveleads'] = $summary['inactive_leads'];
 
         // 5. Lead Sources Module
         $data['totallead_sources']  = LeadSource::count();
@@ -84,13 +88,9 @@ class DashboardController extends Controller
         $data['totallost_reasons']  = LostReason::count();
         $data['activelost_reasons'] = LostReason::where('status', 1)->count();
 
-        // 9. Followups Module
-        $data['totalfollowups']   = Followup::forUser($user)->count();
-        $data['pendingfollowups'] = Followup::forUser($user)->where(function ($q) {
-            $q->where('followup_status', 'pending')
-              ->orWhere('followup_status', 'Pending')
-              ->orWhereNull('followup_status');
-        })->count();
+        // 9. Followups Module (All-Time user-scoped counts)
+        $data['totalfollowups']   = $summary['total_followups'];
+        $data['pendingfollowups'] = $summary['pending_followups'];
 
         // Recent Records
         $data['recentCustomers'] = Customer::forUser($user)->qualifiedForCustomerList()->latest('customer_id')->take(5)->get();
@@ -103,17 +103,14 @@ class DashboardController extends Controller
         ->take(5)
         ->get();
 
-        // 10. Total Calls Summary (Default: Day / Today)
-        $data['callsSummary'] = CallLog::getSummaryForUser($user, 'day');
-
-        // 11. Dynamic Sale Closed Chart Data (Default: Monthly)
+        // 10. Dynamic Sale Closed Chart Data (Default: Monthly)
         $data['saleClosedChart'] = Lead::getSaleClosedChartData($user, 'monthly');
 
         return view('dashboard', $data);
     }
 
     /**
-     * AJAX endpoint for filtered Total Calls Summary (day, week, month, year).
+     * AJAX endpoint for filtered Dashboard Summary (day, week, month, year, all).
      */
     public function callsSummary(Request $request)
     {
@@ -123,7 +120,7 @@ class DashboardController extends Controller
 
         return response()->json([
             'status' => true,
-            'period' => $period,
+            'period' => $data['period'],
             'data'   => $data,
         ]);
     }

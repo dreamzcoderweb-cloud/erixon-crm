@@ -168,7 +168,7 @@
         </div>
     
 
-    <!-- TOTAL CALLS SUMMARY SECTION WITH PERIOD FILTER -->
+    <!-- TOTAL CALLS & ACTIVITY SUMMARY SECTION WITH PERIOD FILTER -->
     <div class="card dashboard-card border-0 mb-4 shadow-sm">
         <div class="card-body p-3 p-md-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 pb-2 border-bottom">
@@ -177,7 +177,7 @@
                         <i class="bx bx-phone-call fs-3"></i>
                     </div>
                     <div>
-                        <h5 class="mb-0 fw-bold text-dark">Total Calls Analytics</h5>
+                        <h5 class="mb-0 fw-bold text-dark">Calls, Customers, Leads &amp; Follow-ups Analytics</h5>
                         <div class="text-muted small" id="callsPeriodLabel">{{ $callsSummary['period_label'] ?? 'Today' }}</div>
                     </div>
                 </div>
@@ -186,6 +186,7 @@
                     <button type="button" class="btn btn-sm rounded-pill btn-calls-filter btn-light text-muted" data-period="week">Week</button>
                     <button type="button" class="btn btn-sm rounded-pill btn-calls-filter btn-light text-muted" data-period="month">Month</button>
                     <button type="button" class="btn btn-sm rounded-pill btn-calls-filter btn-light text-muted" data-period="year">Year</button>
+                    <button type="button" class="btn btn-sm rounded-pill btn-calls-filter btn-light text-muted" data-period="all">All</button>
                 </div>
             </div>
 
@@ -241,6 +242,57 @@
                         <div class="text-muted small fw-medium mb-1">Avg Duration</div>
                         <div class="h5 fw-bold mb-1 text-dark" id="stat_avg_duration">{{ $callsSummary['avg_duration_formatted'] ?? '00m 00s' }}</div>
                         <div class="small text-muted">Per call</div>
+                    </div>
+                </div>
+
+                <!-- Period Customers -->
+                <div class="col-12 col-md-4">
+                    <div class="p-3 rounded-3 h-100 border d-flex align-items-center justify-content-between" style="background-color: rgba(105, 108, 255, 0.06);">
+                        <div>
+                            <div class="text-primary small fw-semibold mb-1"><i class="bx bx-user me-1"></i>Customers (Selected Period)</div>
+                            <div class="h4 fw-bold mb-0 text-dark" id="stat_period_customers">{{ number_format($callsSummary['period_customers'] ?? 0) }}</div>
+                            <div class="small text-muted mt-1">
+                                <span class="text-success fw-semibold" id="stat_period_active_customers">{{ $callsSummary['period_active_customers'] ?? 0 }}</span> Active &bull;
+                                All-Time: <strong class="text-dark" id="stat_all_customers">{{ number_format($callsSummary['total_customers'] ?? 0) }}</strong>
+                            </div>
+                        </div>
+                        <div class="stat-icon-box bg-label-primary">
+                            <i class="bx bx-user"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Period Leads -->
+                <div class="col-12 col-md-4">
+                    <div class="p-3 rounded-3 h-100 border d-flex align-items-center justify-content-between" style="background-color: rgba(113, 221, 55, 0.06);">
+                        <div>
+                            <div class="text-success small fw-semibold mb-1"><i class="bx bx-target-lock me-1"></i>Leads (Selected Period)</div>
+                            <div class="h4 fw-bold mb-0 text-dark" id="stat_period_leads">{{ number_format($callsSummary['period_leads'] ?? 0) }}</div>
+                            <div class="small text-muted mt-1">
+                                <span class="text-success fw-semibold" id="stat_period_active_leads">{{ $callsSummary['period_active_leads'] ?? 0 }}</span> Active &bull;
+                                All-Time: <strong class="text-dark" id="stat_all_leads">{{ number_format($callsSummary['total_leads'] ?? 0) }}</strong>
+                            </div>
+                        </div>
+                        <div class="stat-icon-box bg-label-success">
+                            <i class="bx bx-target-lock"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Period Follow-ups -->
+                <div class="col-12 col-md-4">
+                    <div class="p-3 rounded-3 h-100 border d-flex align-items-center justify-content-between" style="background-color: rgba(255, 62, 29, 0.06);">
+                        <div>
+                            <div class="text-danger small fw-semibold mb-1"><i class="bx bx-calendar-event me-1"></i>Follow-ups (Selected Period)</div>
+                            <div class="h4 fw-bold mb-0 text-dark" id="stat_period_followups">{{ number_format($callsSummary['period_followups'] ?? 0) }}</div>
+                            <div class="small text-muted mt-1">
+                                <span class="text-danger fw-semibold" id="stat_period_pending_followups">{{ $callsSummary['period_pending_followups'] ?? 0 }}</span> Pending &bull;
+                                All-Time: <strong class="text-dark" id="stat_all_followups">{{ number_format($callsSummary['total_followups'] ?? 0) }}</strong>
+                            </div>
+                        </div>
+                        <div class="stat-icon-box bg-label-danger">
+                            <i class="bx bx-calendar-event"></i>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -778,6 +830,18 @@ $(document).ready(function() {
                     $('#stat_busy_calls').text(Number(d.busy_calls || 0).toLocaleString());
                     $('#stat_total_duration').text(d.total_duration_formatted || '00m 00s');
                     $('#stat_avg_duration').text(d.avg_duration_formatted || '00m 00s');
+
+                    $('#stat_period_customers').text(Number(d.period_customers || 0).toLocaleString());
+                    $('#stat_period_active_customers').text(d.period_active_customers || 0);
+                    $('#stat_all_customers').text(Number(d.total_customers || 0).toLocaleString());
+
+                    $('#stat_period_leads').text(Number(d.period_leads || 0).toLocaleString());
+                    $('#stat_period_active_leads').text(d.period_active_leads || 0);
+                    $('#stat_all_leads').text(Number(d.total_leads || 0).toLocaleString());
+
+                    $('#stat_period_followups').text(Number(d.period_followups || 0).toLocaleString());
+                    $('#stat_period_pending_followups').text(d.period_pending_followups || 0);
+                    $('#stat_all_followups').text(Number(d.total_followups || 0).toLocaleString());
                 }
             },
             error: function() {

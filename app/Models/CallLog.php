@@ -84,7 +84,7 @@ class CallLog extends Model
     }
 
     /**
-     * Scope call logs accessible by a specific user (staff-wise data access).
+     * Scope call logs accessible by a specific user (role hierarchy: Admin -> Branch Manager -> Team Leader -> Staff).
      */
     public function scopeForUser($query, $user)
     {
@@ -92,17 +92,67 @@ class CallLog extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->isAdmin()) {
+        if ($user->isAdmin() || $user->isSuperAdmin()) {
             return $query;
         }
 
         $userId = $user->id;
 
+        // Branch Manager scope: own calls + calls by branch staff or linked to branch leads/customers
+        if ($user->isBranchManager()) {
+            $branchIds = $user->accessibleBranchIds();
+            if (!empty($branchIds)) {
+                return $query->where(function ($q) use ($branchIds, $userId) {
+                    $q->where('call_logs.user_id', $userId)
+                      ->orWhereHas('user', function ($uq) use ($branchIds) {
+                          $uq->whereIn('users.branch_id', $branchIds)
+                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+                      })
+                      ->orWhereHas('lead', function ($lq) use ($branchIds) {
+                          $lq->whereIn('leads.branch_id', $branchIds)
+                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+                      })
+                      ->orWhereHas('customer', function ($cq) use ($branchIds) {
+                          $cq->whereIn('customers.branch_id', $branchIds)
+                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+                      });
+                });
+            }
+        }
+
+        // Team Leader scope: own calls + calls by team staff or linked to team leads/customers
+        if ($user->isTeamLeader()) {
+            $teamIds = $user->accessibleTeamIds();
+            if (!empty($teamIds)) {
+                return $query->where(function ($q) use ($teamIds, $userId) {
+                    $q->where('call_logs.user_id', $userId)
+                      ->orWhereHas('user', function ($uq) use ($teamIds) {
+                          $uq->whereIn('users.team_id', $teamIds)
+                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+                      })
+                      ->orWhereHas('lead', function ($lq) use ($teamIds) {
+                          $lq->whereIn('leads.team_id', $teamIds)
+                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+                      })
+                      ->orWhereHas('customer', function ($cq) use ($teamIds) {
+                          $cq->whereIn('customers.team_id', $teamIds)
+                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+                      });
+                });
+            }
+        }
+
+        // Staff scope: own calls or calls linked to own leads/customers
         return $query->where(function ($q) use ($userId) {
-            $q->where('user_id', $userId)
+            $q->where('call_logs.user_id', $userId)
               ->orWhereHas('lead', function ($lq) use ($userId) {
                   $lq->where('assigned_to', $userId)
                     ->orWhere('created_by', $userId);
+              })
+              ->orWhereHas('customer', function ($cq) use ($userId) {
+                  $cq->where('created_by', $userId)
+                    ->orWhere('owner_by', $userId)
+                    ->orWhere('assign_by', $userId);
               });
         });
     }
@@ -145,55 +195,125 @@ class CallLog extends Model
     }
 
     /**
-     * Retrieve Total Calls summary for a user filtered by period ('day', 'week', 'month', 'year').
+     * Resolve period identifier, date range boundaries, and human label.
      */
-    public static function getSummaryForUser($user, string $period = 'day'): array
+    private static function resolveSummaryPeriod(string $period): array
     {
         $period = strtolower(trim($period));
         $now = Carbon::now();
 
         switch ($period) {
+            case 'all':
+            case 'all_time':
+                return [
+                    'period' => 'all',
+                    'start'  => null,
+                    'end'    => null,
+                    'label'  => 'All Time',
+                ];
             case 'week':
             case 'weekly':
-                $period = 'week';
                 $start = $now->copy()->startOfWeek();
                 $end = $now->copy()->endOfWeek();
-                $label = 'This Week (' . $start->format('d M') . ' - ' . $end->format('d M') . ')';
-                break;
+                return [
+                    'period' => 'week',
+                    'start'  => $start,
+                    'end'    => $end,
+                    'label'  => 'This Week (' . $start->format('d M') . ' - ' . $end->format('d M') . ')',
+                ];
             case 'month':
             case 'monthly':
-                $period = 'month';
-                $start = $now->copy()->startOfMonth();
-                $end = $now->copy()->endOfMonth();
-                $label = 'This Month (' . $now->format('F Y') . ')';
-                break;
+                return [
+                    'period' => 'month',
+                    'start'  => $now->copy()->startOfMonth(),
+                    'end'    => $now->copy()->endOfMonth(),
+                    'label'  => 'This Month (' . $now->format('F Y') . ')',
+                ];
             case 'year':
             case 'yearly':
-                $period = 'year';
-                $start = $now->copy()->startOfYear();
-                $end = $now->copy()->endOfYear();
-                $label = 'This Year (' . $now->format('Y') . ')';
-                break;
+                return [
+                    'period' => 'year',
+                    'start'  => $now->copy()->startOfYear(),
+                    'end'    => $now->copy()->endOfYear(),
+                    'label'  => 'This Year (' . $now->format('Y') . ')',
+                ];
             case 'day':
             case 'today':
             case 'daily':
             default:
-                $period = 'day';
-                $start = Carbon::today()->startOfDay();
-                $end = Carbon::today()->endOfDay();
-                $label = 'Today (' . Carbon::today()->format('d M Y') . ')';
-                break;
+                return [
+                    'period' => 'day',
+                    'start'  => Carbon::today()->startOfDay(),
+                    'end'    => Carbon::today()->endOfDay(),
+                    'label'  => 'Today (' . Carbon::today()->format('d M Y') . ')',
+                ];
+        }
+    }
+
+    /**
+     * Count total, active, and inactive records for a status-based query.
+     */
+    private static function countActiveBreakdown($baseQuery): array
+    {
+        $total = (clone $baseQuery)->count();
+        $active = (clone $baseQuery)->where('status', 1)->count();
+        $inactive = (clone $baseQuery)->where('status', 0)->count();
+
+        return [
+            'total'    => $total,
+            'active'   => $active,
+            'inactive' => $inactive,
+        ];
+    }
+
+    /**
+     * Count total, pending, and completed follow-up records for a query.
+     */
+    private static function countFollowupBreakdown($baseQuery): array
+    {
+        $total = (clone $baseQuery)->count();
+        $pending = (clone $baseQuery)->where(function ($q) {
+            $q->where('followup_status', 'pending')
+              ->orWhere('followup_status', 'Pending')
+              ->orWhereNull('followup_status');
+        })->count();
+        $completed = (clone $baseQuery)->whereIn('followup_status', ['completed', 'Completed'])->count();
+
+        return [
+            'total'     => $total,
+            'pending'   => $pending,
+            'completed' => $completed,
+        ];
+    }
+
+    /**
+     * Retrieve Total Calls, Customers, Leads, and Follow-ups summary for a user
+     * filtered by period ('day', 'week', 'month', 'year', 'all') alongside all-time counts.
+     */
+    public static function getSummaryForUser($user, string $period = 'day'): array
+    {
+        $range = self::resolveSummaryPeriod($period);
+        $period = $range['period'];
+        $start = $range['start'];
+        $end = $range['end'];
+        $label = $range['label'];
+
+        // 1. Call Logs (User-scoped, All-Time + Period-filtered)
+        $allCallsBase = self::forUser($user);
+        $allTimeTotalCalls = (clone $allCallsBase)->count();
+
+        $periodCallsQuery = clone $allCallsBase;
+        if ($start && $end) {
+            $periodCallsQuery->where(function ($q) use ($start, $end) {
+                $q->whereBetween('call_start_time', [$start, $end])
+                  ->orWhere(function ($sub) use ($start, $end) {
+                      $sub->whereNull('call_start_time')
+                          ->whereBetween('created_at', [$start, $end]);
+                  });
+            });
         }
 
-        $query = self::forUser($user)->where(function ($q) use ($start, $end) {
-            $q->whereBetween('call_start_time', [$start, $end])
-              ->orWhere(function ($sub) use ($start, $end) {
-                  $sub->whereNull('call_start_time')
-                      ->whereBetween('created_at', [$start, $end]);
-              });
-        });
-
-        $calls = $query->get(['call_id', 'call_status', 'call_type', 'duration', 'created_at', 'call_start_time']);
+        $calls = $periodCallsQuery->get(['call_id', 'call_status', 'call_type', 'duration', 'created_at', 'call_start_time']);
         $totalCalls = $calls->count();
         $answered = 0;
         $missed = 0;
@@ -225,22 +345,86 @@ class CallLog extends Model
         $avgSeconds = $totalCalls > 0 ? (int)round($totalSeconds / $totalCalls) : 0;
         $answerRate = $totalCalls > 0 ? round(($answered / $totalCalls) * 100, 1) : 0;
 
+        // 2. Customers (User-scoped, All-Time + Period-filtered)
+        $allCustomersQuery = Customer::forUser($user)->qualifiedForCustomerList();
+        $allCustCounts = self::countActiveBreakdown($allCustomersQuery);
+        $periodCustomersQuery = (clone $allCustomersQuery);
+        if ($start && $end) {
+            $periodCustomersQuery->whereBetween('customers.created_at', [$start, $end]);
+        }
+        $periodCustCounts = ($start && $end) ? self::countActiveBreakdown($periodCustomersQuery) : $allCustCounts;
+
+        // 3. Leads (User-scoped, All-Time + Period-filtered)
+        $allLeadsQuery = Lead::forUser($user);
+        $allLeadCounts = self::countActiveBreakdown($allLeadsQuery);
+        $periodLeadsQuery = (clone $allLeadsQuery);
+        if ($start && $end) {
+            $periodLeadsQuery->whereBetween('leads.created_at', [$start, $end]);
+        }
+        $periodLeadCounts = ($start && $end) ? self::countActiveBreakdown($periodLeadsQuery) : $allLeadCounts;
+
+        // 4. Follow-ups (User-scoped, All-Time + Period-filtered)
+        $allFollowupsQuery = Followup::forUser($user);
+        $allFuCounts = self::countFollowupBreakdown($allFollowupsQuery);
+        $periodFollowupsQuery = (clone $allFollowupsQuery);
+        if ($start && $end) {
+            $startDate = $start->toDateString();
+            $endDate = $end->toDateString();
+            $periodFollowupsQuery->where(function ($q) use ($startDate, $endDate, $start, $end) {
+                $q->where(function ($dq) use ($startDate, $endDate) {
+                    $dq->whereDate('next_followup_date', '>=', $startDate)
+                       ->whereDate('next_followup_date', '<=', $endDate);
+                })->orWhere(function ($sub) use ($start, $end) {
+                    $sub->whereNull('next_followup_date')
+                        ->whereBetween('followups.created_at', [$start, $end]);
+                });
+            });
+        }
+        $periodFuCounts = ($start && $end) ? self::countFollowupBreakdown($periodFollowupsQuery) : $allFuCounts;
+
         return [
-            'period'                   => $period,
-            'period_label'             => $label,
-            'start_date'               => $start->toDateTimeString(),
-            'end_date'                 => $end->toDateTimeString(),
-            'total_calls'              => $totalCalls,
-            'answered_calls'           => $answered,
-            'missed_calls'             => $missed,
-            'busy_calls'               => $busy,
-            'incoming_calls'           => $incoming,
-            'outgoing_calls'           => $outgoing,
-            'answer_rate'              => $answerRate,
-            'total_duration_seconds'   => $totalSeconds,
-            'total_duration_formatted' => self::formatSecondsToHuman($totalSeconds),
-            'avg_duration_seconds'     => $avgSeconds,
-            'avg_duration_formatted'   => self::formatSecondsToHuman($avgSeconds),
+            'period'                    => $period,
+            'period_label'              => $label,
+            'start_date'                => $start ? $start->toDateTimeString() : null,
+            'end_date'                  => $end ? $end->toDateTimeString() : null,
+
+            // Calls
+            'total_calls'               => $totalCalls,
+            'all_time_total_calls'      => $allTimeTotalCalls,
+            'answered_calls'            => $answered,
+            'missed_calls'              => $missed,
+            'busy_calls'                => $busy,
+            'incoming_calls'            => $incoming,
+            'outgoing_calls'            => $outgoing,
+            'answer_rate'               => $answerRate,
+            'total_duration_seconds'    => $totalSeconds,
+            'total_duration_formatted'  => self::formatSecondsToHuman($totalSeconds),
+            'avg_duration_seconds'      => $avgSeconds,
+            'avg_duration_formatted'    => self::formatSecondsToHuman($avgSeconds),
+
+            // Customers (All-Time + Period-filtered)
+            'total_customers'           => $allCustCounts['total'],
+            'active_customers'          => $allCustCounts['active'],
+            'inactive_customers'        => $allCustCounts['inactive'],
+            'period_customers'          => $periodCustCounts['total'],
+            'period_active_customers'   => $periodCustCounts['active'],
+            'period_inactive_customers' => $periodCustCounts['inactive'],
+
+            // Leads (All-Time + Period-filtered)
+            'total_leads'               => $allLeadCounts['total'],
+            'active_leads'              => $allLeadCounts['active'],
+            'inactive_leads'            => $allLeadCounts['inactive'],
+            'period_leads'              => $periodLeadCounts['total'],
+            'period_active_leads'       => $periodLeadCounts['active'],
+            'period_inactive_leads'     => $periodLeadCounts['inactive'],
+
+            // Follow-ups (All-Time + Period-filtered)
+            'total_followups'           => $allFuCounts['total'],
+            'pending_followups'         => $allFuCounts['pending'],
+            'completed_followups'       => $allFuCounts['completed'],
+            'period_followups'          => $periodFuCounts['total'],
+            'period_pending_followups'  => $periodFuCounts['pending'],
+            'period_completed_followups'=> $periodFuCounts['completed'],
         ];
     }
 }

@@ -1691,7 +1691,7 @@ class CallLogApiController extends Controller
     }
 
     /**
-     * Retrieve Total Calls summary with period filter (day, week, month, year).
+     * Retrieve Total Calls, Customers, Leads, and Follow-ups summary with period filter (day, week, month, year, all).
      * GET /api/v1/dashboard/total-calls
      * GET /api/v1/calls/summary
      */
@@ -1703,8 +1703,8 @@ class CallLogApiController extends Controller
         }
 
         $period = $request->input('period', 'day');
-        $validPeriods = ['day', 'today', 'daily', 'week', 'weekly', 'month', 'monthly', 'year', 'yearly'];
-        if (!in_array(strtolower($period), $validPeriods)) {
+        $validPeriods = ['day', 'today', 'daily', 'week', 'weekly', 'month', 'monthly', 'year', 'yearly', 'all', 'all_time'];
+        if (!in_array(strtolower((string)$period), $validPeriods)) {
             $period = 'day';
         }
 
@@ -1712,7 +1712,7 @@ class CallLogApiController extends Controller
 
         return response()->json([
             'status'  => true,
-            'message' => 'Total calls summary retrieved successfully.',
+            'message' => 'Dashboard summary retrieved successfully.',
             'period'  => $data['period'],
             'data'    => $data,
         ]);
