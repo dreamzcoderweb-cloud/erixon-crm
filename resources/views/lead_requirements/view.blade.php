@@ -1,6 +1,40 @@
 @extends('layouts.master')
 @section('title', 'Lead Requirements - Super Admin')
 @section('content')
+    <style>
+        #addLeadRequirementModal .modal-dialog,
+        #editLeadRequirementModal .modal-dialog {
+            max-width: min(1420px, 96vw);
+            width: 96vw;
+        }
+
+        #addLeadRequirementModal .modal-content > form,
+        #editLeadRequirementModal .modal-content > form {
+            display: flex;
+            flex-direction: column;
+            max-height: 100%;
+            overflow: hidden;
+        }
+
+        #addLeadRequirementModal .modal-body,
+        #editLeadRequirementModal .modal-body {
+            overflow-y: auto;
+        }
+
+        .price-slabs-scroll-wrap {
+            max-height: 46vh;
+            overflow-x: auto;
+            overflow-y: auto;
+        }
+
+        .price-slabs-scroll-wrap .price-slabs-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background-color: var(--bs-table-bg, #f8f9fa);
+            white-space: nowrap;
+        }
+    </style>
     <div class="container-xxl flex-grow-1 container-p-y">
         <div id="alert-container"></div>
 
@@ -94,19 +128,19 @@
                                 </button>
                             </div>
 
-                            <div class="table-responsive border rounded bg-white">
-                                <table class="table table-bordered table-sm align-middle mb-0 price-slabs-table" style="min-width: 900px;">
+                            <div class="table-responsive border rounded bg-white price-slabs-scroll-wrap">
+                                <table class="table table-bordered table-sm align-middle mb-0 price-slabs-table" style="min-width: 1220px;">
                                     <thead class="table-light">
                                         <tr>
-                                            <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
-                                            <th style="min-width: 160px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
-                                            <th style="min-width: 110px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 130px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Subtotal (₹)</th>
-                                            <th style="min-width: 90px;">Tax (%)</th>
-                                            <th style="min-width: 110px;">Tax Amt (₹)</th>
-                                            <th style="min-width: 130px;">Total (₹)</th>
-                                            <th style="width: 45px;" class="text-center"><i class="bx bx-trash"></i></th>
+                                            <th style="min-width: 155px;">Customer Type <span class="text-danger">*</span></th>
+                                            <th style="min-width: 190px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
+                                            <th style="min-width: 125px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
+                                            <th style="min-width: 145px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 145px;">Subtotal (₹)</th>
+                                            <th style="min-width: 105px;">Tax (%)</th>
+                                            <th style="min-width: 135px;">Tax Amt (₹)</th>
+                                            <th style="min-width: 150px;">Total (₹)</th>
+                                            <th style="width: 50px;" class="text-center"><i class="bx bx-trash"></i></th>
                                         </tr>
                                     </thead>
                                     <tbody class="price-slabs-tbody">
@@ -191,19 +225,19 @@
                                 </button>
                             </div>
 
-                            <div class="table-responsive border rounded bg-white">
-                                <table class="table table-bordered table-sm align-middle mb-0 price-slabs-table" style="min-width: 900px;">
+                            <div class="table-responsive border rounded bg-white price-slabs-scroll-wrap">
+                                <table class="table table-bordered table-sm align-middle mb-0 price-slabs-table" style="min-width: 1220px;">
                                     <thead class="table-light">
                                         <tr>
-                                            <th style="min-width: 140px;">Customer Type <span class="text-danger">*</span></th>
-                                            <th style="min-width: 160px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
-                                            <th style="min-width: 110px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
-                                            <th style="min-width: 130px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
-                                            <th style="min-width: 120px;">Subtotal (₹)</th>
-                                            <th style="min-width: 90px;">Tax (%)</th>
-                                            <th style="min-width: 110px;">Tax Amt (₹)</th>
-                                            <th style="min-width: 130px;">Total (₹)</th>
-                                            <th style="width: 45px;" class="text-center"><i class="bx bx-trash"></i></th>
+                                            <th style="min-width: 155px;">Customer Type <span class="text-danger">*</span></th>
+                                            <th style="min-width: 190px;" class="col-pkg-header">Package Name <span class="text-danger">*</span></th>
+                                            <th style="min-width: 125px;" class="col-qty">Quantity <span class="text-danger">*</span></th>
+                                            <th style="min-width: 145px;" class="col-price-header">Price (₹) <span class="text-danger">*</span></th>
+                                            <th style="min-width: 145px;">Subtotal (₹)</th>
+                                            <th style="min-width: 105px;">Tax (%)</th>
+                                            <th style="min-width: 135px;">Tax Amt (₹)</th>
+                                            <th style="min-width: 150px;">Total (₹)</th>
+                                            <th style="width: 50px;" class="text-center"><i class="bx bx-trash"></i></th>
                                         </tr>
                                     </thead>
                                     <tbody class="price-slabs-tbody">
