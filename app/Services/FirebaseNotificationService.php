@@ -52,70 +52,77 @@ class FirebaseNotificationService
      */
     public function getAccessToken(): ?string
     {
-        return Cache::remember('firebase_fcm_access_token', 3000, function () {
-            $credentials = $this->getCredentials();
-            if (!$credentials) {
-                return null;
-            }
+        $cachedToken = Cache::get('firebase_fcm_access_token');
+        if (!empty($cachedToken)) {
+            return $cachedToken;
+        }
 
-            $clientEmail = $credentials['client_email'];
-            $privateKey = $credentials['private_key'];
-            $now = time();
-
-            // JWT Header
-            $header = [
-                'alg' => 'RS256',
-                'typ' => 'JWT',
-            ];
-
-            // JWT Claim set (Payload)
-            $payload = [
-                'iss' => $clientEmail,
-                'sub' => $clientEmail,
-                'aud' => 'https://oauth2.googleapis.com/token',
-                'iat' => $now,
-                'exp' => $now + 3600,
-                'scope' => 'https://www.googleapis.com/auth/firebase.messaging',
-            ];
-
-            $base64UrlHeader = $this->base64UrlEncode(json_encode($header));
-            $base64UrlPayload = $this->base64UrlEncode(json_encode($payload));
-            $dataToSign = $base64UrlHeader . '.' . $base64UrlPayload;
-
-            $signature = '';
-            $binaryPrivateKey = openssl_pkey_get_private($privateKey);
-            if (!$binaryPrivateKey) {
-                Log::error('Unable to parse Firebase private key with OpenSSL.');
-                return null;
-            }
-
-            $success = openssl_sign($dataToSign, $signature, $binaryPrivateKey, OPENSSL_ALGO_SHA256);
-            if (!$success) {
-                Log::error('Failed to sign Firebase JWT assertion.');
-                return null;
-            }
-
-            $base64UrlSignature = $this->base64UrlEncode($signature);
-            $jwt = $dataToSign . '.' . $base64UrlSignature;
-
-            // Exchange JWT for OAuth2 Access Token
-            $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
-                'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                'assertion' => $jwt,
-            ]);
-
-            if ($response->successful()) {
-                $tokenData = $response->json();
-                return $tokenData['access_token'] ?? null;
-            }
-
-            Log::error('Failed to retrieve Firebase OAuth access token', [
-                'status' => $response->status(),
-                'body' => $response->body(),
-            ]);
-
+        $credentials = $this->getCredentials();
+        if (!$credentials) {
             return null;
-        });
+        }
+
+        $clientEmail = $credentials['client_email'];
+        $privateKey = $credentials['private_key'];
+        $now = time();
+
+        // JWT Header
+        $header = [
+            'alg' => 'RS256',
+            'typ' => 'JWT',
+        ];
+
+        // JWT Claim set (Payload)
+        $payload = [
+            'iss' => $clientEmail,
+            'sub' => $clientEmail,
+            'aud' => 'https://oauth2.googleapis.com/token',
+            'iat' => $now,
+            'exp' => $now + 3600,
+            'scope' => 'https://www.googleapis.com/auth/firebase.messaging',
+        ];
+
+        $base64UrlHeader = $this->base64UrlEncode(json_encode($header));
+        $base64UrlPayload = $this->base64UrlEncode(json_encode($payload));
+        $dataToSign = $base64UrlHeader . '.' . $base64UrlPayload;
+
+        $signature = '';
+        $binaryPrivateKey = openssl_pkey_get_private($privateKey);
+        if (!$binaryPrivateKey) {
+            Log::error('Unable to parse Firebase private key with OpenSSL.');
+            return null;
+        }
+
+        $success = openssl_sign($dataToSign, $signature, $binaryPrivateKey, OPENSSL_ALGO_SHA256);
+        if (!$success) {
+            Log::error('Failed to sign Firebase JWT assertion.');
+            return null;
+        }
+
+        $base64UrlSignature = $this->base64UrlEncode($signature);
+        $jwt = $dataToSign . '.' . $base64UrlSignature;
+
+        // Exchange JWT for OAuth2 Access Token
+        $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
+            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            'assertion' => $jwt,
+        ]);
+
+        if ($response->successful()) {
+            $tokenData = $response->json();
+            $token = $tokenData['access_token'] ?? null;
+            if (!empty($token)) {
+                Cache::put('firebase_fcm_access_token', $token, 3000);
+                return $token;
+            }
+        }
+
+        Log::error('Failed to retrieve Firebase OAuth access token', [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ]);
+
+        return null;
     }
 
     /**
@@ -154,7 +161,7 @@ class FirebaseNotificationService
                     'priority' => 'HIGH',
                     'notification' => [
                         'sound' => 'default',
-                        'channel_id' => 'followup_reminders',
+                        'channel_id' => $stringData['channel_id'] ?? 'followup_reminders',
                         'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
                     ],
                 ],

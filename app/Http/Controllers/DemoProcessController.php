@@ -536,12 +536,37 @@ class DemoProcessController extends Controller
 
         $recipients = User::whereIn('id', $recipientIds)->get()->unique('id');
 
+        $pushData = [
+            'demo_process_id' => $demoProcess->demo_process_id,
+            'id'              => $demoProcess->demo_process_id,
+            'status'          => $demoProcess->status,
+            'type'            => 'demo_process',
+        ];
+        $demoDate = $demoProcess->demo_date ? $demoProcess->demo_date->format('d/m/Y') : 'N/A';
+        $demoTime = $demoProcess->demo_time ?? 'N/A';
+        $creatorName = $demoProcess->creator ? $demoProcess->creator->name : 'Sales Staff';
+        $products = $demoProcess->leadRequirement ? $demoProcess->leadRequirement->name : 'N/A';
+
         foreach ($recipients as $recipient) {
             if ($type === 'created') {
                 $recipient->notify(new DemoProcessCreated($demoProcess));
                 $recipient->notify(new DemoProcessPending($demoProcess));
+
+                $this->sendPushNotification(
+                    $recipient,
+                    'Demo Process Created',
+                    "New Demo Process for {$demoProcess->customer_name} ({$demoProcess->customer_phone}). Product: {$products}. Date: {$demoDate}, Timing: {$demoTime}. Created By: {$creatorName}.",
+                    $pushData
+                );
             } elseif ($type === 'finished') {
                 $recipient->notify(new DemoProcessFinished($demoProcess));
+
+                $this->sendPushNotification(
+                    $recipient,
+                    'Demo Process Finished',
+                    "Demo for {$demoProcess->customer_name} has been completed successfully.",
+                    $pushData
+                );
             }
         }
     }

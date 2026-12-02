@@ -22,7 +22,12 @@ trait SendsPushNotifications
         if (!empty($user->fcmtoken)) {
             try {
                 $fcm = app(FirebaseNotificationService::class);
-                $fcm->sendNotification($user->fcmtoken, $title, $message, $data);
+                $result = $fcm->sendNotification($user->fcmtoken, $title, $message, $data);
+
+                // Clear stale/unregistered token so future sends don't keep failing
+                if (empty($result['success']) && ($result['status'] ?? null) === 404) {
+                    $user->forceFill(['fcmtoken' => null])->save();
+                }
             } catch (\Throwable $e) {
                 Log::warning(static::class . ': FCM push delivery error: ' . $e->getMessage());
             }

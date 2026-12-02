@@ -8,12 +8,14 @@ use App\Models\User;
 use App\Notifications\CoordinationCreatedNotification;
 use App\Notifications\CoordinationAssignedNotification;
 use App\Notifications\CoordinationJoinedNotification;
+use App\Traits\SendsPushNotifications;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class CoordinationController extends Controller
 {
+    use SendsPushNotifications;
     public function index(Request $request)
     {
         if ($request->ajax() || $request->wantsJson()) {
@@ -175,10 +177,23 @@ class CoordinationController extends Controller
 
         // Dispatch notifications to creator and joining staff
         try {
-            // 1. Notify Creator
             $creator = Auth::user();
+            $creatorName = $creator ? $creator->name : 'Staff';
+            $coordData = [
+                'coordination_id' => $coordination->coordination_id,
+                'id'              => $coordination->coordination_id,
+                'type'            => 'coordination',
+            ];
+
+            // 1. Notify Creator
             if ($creator) {
                 $creator->notify(new CoordinationCreatedNotification($coordination));
+                $this->sendPushNotification(
+                    $creator,
+                    'Coordination Created',
+                    "You have created coordination: \"{$coordination->title}\".",
+                    $coordData
+                );
             }
 
             // 2. Notify Joining Staff (excluding creator to avoid duplicate notification)
@@ -188,6 +203,12 @@ class CoordinationController extends Controller
 
             foreach ($joiningStaffUsers as $staffMember) {
                 $staffMember->notify(new CoordinationAssignedNotification($coordination));
+                $this->sendPushNotification(
+                    $staffMember,
+                    'New Coordination Assigned',
+                    "You have been added to coordination: \"{$coordination->title}\" by {$creatorName}.",
+                    $coordData
+                );
             }
         } catch (\Throwable $e) {
             Log::error('Error sending coordination created notifications: ' . $e->getMessage());
@@ -270,18 +291,31 @@ class CoordinationController extends Controller
                 ];
             }
         }
+        $newlyAddedIds = array_values(array_diff($joiningIds, $existingPivot->keys()->map(fn ($id) => (int) $id)->all()));
+
         $coordination->joiningStaff()->sync($syncData);
         $coordination->load(['staff:id,name', 'creator:id,name', 'joiningStaff:id,name']);
 
         // Notify newly added staff members
         if (!empty($newlyAddedIds)) {
             try {
+                $creatorName = $coordination->creator ? $coordination->creator->name : (Auth::user()?->name ?? 'Staff');
                 $newStaffUsers = User::whereIn('id', $newlyAddedIds)
                     ->where('id', '!=', Auth::id())
                     ->get();
 
                 foreach ($newStaffUsers as $staffMember) {
                     $staffMember->notify(new CoordinationAssignedNotification($coordination));
+                    $this->sendPushNotification(
+                        $staffMember,
+                        'New Coordination Assigned',
+                        "You have been added to coordination: \"{$coordination->title}\" by {$creatorName}.",
+                        [
+                            'coordination_id' => $coordination->coordination_id,
+                            'id'              => $coordination->coordination_id,
+                            'type'            => 'coordination',
+                        ]
+                    );
                 }
             } catch (\Throwable $e) {
                 Log::error('Error sending coordination updated notifications: ' . $e->getMessage());
@@ -339,14 +373,32 @@ class CoordinationController extends Controller
         // Notify on joining
         if ($newStatus === 'Joined') {
             try {
+                $coordData = [
+                    'coordination_id' => $coordination->coordination_id,
+                    'id'              => $coordination->coordination_id,
+                    'type'            => 'coordination_joined',
+                ];
+
                 // 1. Notify the staff who joined
                 $user->notify(new CoordinationJoinedNotification($coordination, $user));
+                $this->sendPushNotification(
+                    $user,
+                    'Coordination Joined',
+                    "You have successfully joined coordination: \"{$coordination->title}\".",
+                    $coordData
+                );
 
                 // 2. Notify the creator (if different from joined user)
                 if ($coordination->created_by && $coordination->created_by != $user->id) {
                     $creator = User::find($coordination->created_by);
                     if ($creator) {
                         $creator->notify(new CoordinationJoinedNotification($coordination, $user));
+                        $this->sendPushNotification(
+                            $creator,
+                            'Staff Joined Coordination',
+                            "{$user->name} has joined your coordination: \"{$coordination->title}\".",
+                            $coordData
+                        );
                     }
                 }
             } catch (\Throwable $e) {
