@@ -149,24 +149,30 @@ class Lead extends Model
             return $query;
         }
 
-        // Branch Manager scope: sees all leads in their branch(es)
+        // Branch Manager scope: sees all leads in their branch(es) + own created/assigned leads
         if ($user->isBranchManager()) {
             $branchIds = $user->accessibleBranchIds();
             if (!empty($branchIds)) {
-                return $query->where(function ($q) use ($branchIds) {
+                $userId = $user->id;
+                return $query->where(function ($q) use ($branchIds, $userId) {
                     $q->whereIn('leads.branch_id', $branchIds)
-                      ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+                      ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds))
+                      ->orWhere('leads.assigned_to', $userId)
+                      ->orWhere('leads.created_by', $userId);
                 });
             }
         }
 
-        // Team Leader scope: sees all leads in their team(s)
+        // Team Leader scope: sees all leads in their team(s) + own created/assigned leads
         if ($user->isTeamLeader()) {
             $teamIds = $user->accessibleTeamIds();
             if (!empty($teamIds)) {
-                return $query->where(function ($q) use ($teamIds) {
+                $userId = $user->id;
+                return $query->where(function ($q) use ($teamIds, $userId) {
                     $q->whereIn('leads.team_id', $teamIds)
-                      ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+                      ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds))
+                      ->orWhere('leads.assigned_to', $userId)
+                      ->orWhere('leads.created_by', $userId);
                 });
             }
         }

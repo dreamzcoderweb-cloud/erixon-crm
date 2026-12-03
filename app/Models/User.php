@@ -458,11 +458,25 @@ class User extends Authenticatable
         $branchIds = $normalize($rawBranchInput);
         $teamIds = $normalize($rawTeamInput);
 
-        if (empty($branchIds) && $fallbackUser && !empty($fallbackUser->branch_id)) {
-            $branchIds = [(int) $fallbackUser->branch_id];
+        if (empty($branchIds) && $fallbackUser) {
+            if (!empty($fallbackUser->branch_id)) {
+                $branchIds = [(int) $fallbackUser->branch_id];
+            } else {
+                $accessibleBranches = $fallbackUser->accessibleBranchIds();
+                if (!empty($accessibleBranches)) {
+                    $branchIds = $accessibleBranches;
+                }
+            }
         }
-        if (empty($teamIds) && $fallbackUser && !empty($fallbackUser->team_id)) {
-            $teamIds = [(int) $fallbackUser->team_id];
+        if (empty($teamIds) && $fallbackUser) {
+            if (!empty($fallbackUser->team_id)) {
+                $teamIds = [(int) $fallbackUser->team_id];
+            } else {
+                $accessibleTeams = $fallbackUser->accessibleTeamIds();
+                if (!empty($accessibleTeams)) {
+                    $teamIds = $accessibleTeams;
+                }
+            }
         }
 
         $validBranchIds = !empty($branchIds)

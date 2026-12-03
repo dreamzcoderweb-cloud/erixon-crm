@@ -90,9 +90,9 @@
                                 <!-- Branch & Team Row (Multi-Selection Enabled) -->
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label" for="staff_branch_ids">
-                                        <i class="bx bx-buildings me-1 text-primary"></i>Branch(es) <span class="text-danger">*</span>
+                                        <i class="bx bx-buildings me-1 text-primary"></i>Branch(es)
                                     </label>
-                                    <select class="form-select select2-multiple" id="staff_branch_ids" name="branch_ids[]" multiple required data-placeholder="Select one or more branches">
+                                    <select class="form-select select2-multiple" id="staff_branch_ids" name="branch_ids[]" multiple data-placeholder="Select one or more branches">
                                         @foreach ($branches as $branch)
                                             <option value="{{ $branch->id }}" {{ in_array($branch->id, (array) old('branch_ids', [])) ? 'selected' : '' }}>
                                                 {{ $branch->name }} ({{ $branch->code }})
@@ -104,9 +104,9 @@
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label" for="staff_team_ids">
-                                        <i class="bx bx-group me-1 text-info"></i>Team(s) <span class="text-danger">*</span>
+                                        <i class="bx bx-group me-1 text-info"></i>Team(s)
                                     </label>
-                                    <select class="form-select select2-multiple" id="staff_team_ids" name="team_ids[]" multiple required data-placeholder="Select one or more teams">
+                                    <select class="form-select select2-multiple" id="staff_team_ids" name="team_ids[]" multiple data-placeholder="Select one or more teams">
                                     </select>
                                     <div class="form-text text-muted small"><i class="bx bx-info-circle me-1"></i>Teams from the selected branches appear here. You can select multiple teams.</div>
                                     <span class="text-danger small">{{ $errors->first('team_ids') }}</span>

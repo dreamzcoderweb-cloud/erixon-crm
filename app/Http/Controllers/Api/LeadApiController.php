@@ -227,7 +227,10 @@ class LeadApiController extends Controller
                 $sourceNames = [];
                 foreach ($cleanSources as $val) {
                     if (is_numeric($val)) {
-                        $sourceIds[] = (int) $val;
+                        $num = (int) $val;
+                        if ($num > 0) {
+                            $sourceIds[] = $num;
+                        }
                     } else {
                         $sourceObj = LeadSource::where('name', $val)
                             ->orWhere('name', 'like', "%{$val}%")
@@ -239,18 +242,20 @@ class LeadApiController extends Controller
                         }
                     }
                 }
-                $query->where(function ($sq) use ($sourceIds, $sourceNames) {
-                    if (!empty($sourceIds)) {
-                        $sq->whereIn('lead_source_id', $sourceIds);
-                    }
-                    if (!empty($sourceNames)) {
-                        foreach ($sourceNames as $name) {
-                            $sq->orWhereHas('leadSource', function ($lsq) use ($name) {
-                                $lsq->where('name', 'like', "%{$name}%");
-                            });
+                if (!empty($sourceIds) || !empty($sourceNames)) {
+                    $query->where(function ($sq) use ($sourceIds, $sourceNames) {
+                        if (!empty($sourceIds)) {
+                            $sq->whereIn('lead_source_id', $sourceIds);
                         }
-                    }
-                });
+                        if (!empty($sourceNames)) {
+                            foreach ($sourceNames as $name) {
+                                $sq->orWhereHas('leadSource', function ($lsq) use ($name) {
+                                    $lsq->where('name', 'like', "%{$name}%");
+                                });
+                            }
+                        }
+                    });
+                }
             }
         }
 
@@ -270,7 +275,10 @@ class LeadApiController extends Controller
                 $stageNames = [];
                 foreach ($cleanStages as $val) {
                     if (is_numeric($val)) {
-                        $stageIds[] = (int) $val;
+                        $num = (int) $val;
+                        if ($num > 0) {
+                            $stageIds[] = $num;
+                        }
                     } else {
                         $stageObj = LeadStage::where('name', $val)
                             ->orWhere('name', 'like', "%{$val}%")
@@ -282,35 +290,37 @@ class LeadApiController extends Controller
                         }
                     }
                 }
-                $query->where(function ($sq) use ($stageIds, $stageNames) {
-                    if (!empty($stageIds)) {
-                        $sq->whereIn('lead_stage_id', $stageIds);
-                    }
-                    if (!empty($stageNames)) {
-                        foreach ($stageNames as $name) {
-                            $sq->orWhereHas('leadStage', function ($lsq) use ($name) {
-                                $lsq->where('name', 'like', "%{$name}%");
-                            });
+                if (!empty($stageIds) || !empty($stageNames)) {
+                    $query->where(function ($sq) use ($stageIds, $stageNames) {
+                        if (!empty($stageIds)) {
+                            $sq->whereIn('lead_stage_id', $stageIds);
                         }
-                    }
-                });
+                        if (!empty($stageNames)) {
+                            foreach ($stageNames as $name) {
+                                $sq->orWhereHas('leadStage', function ($lsq) use ($name) {
+                                    $lsq->where('name', 'like', "%{$name}%");
+                                });
+                            }
+                        }
+                    });
+                }
             }
         }
 
-        if ($request->filled('lead_requirement_id')) {
-            $query->where('lead_requirement_id', $request->input('lead_requirement_id'));
+        if ((int) $request->input('lead_requirement_id', 0) > 0) {
+            $query->where('lead_requirement_id', (int) $request->input('lead_requirement_id'));
         }
 
-        if ($request->filled('lost_reason_id')) {
-            $query->where('lost_reason_id', $request->input('lost_reason_id'));
+        if ((int) $request->input('lost_reason_id', 0) > 0) {
+            $query->where('lost_reason_id', (int) $request->input('lost_reason_id'));
         }
 
-        if ($request->filled('assigned_to')) {
-            $query->where('assigned_to', $request->input('assigned_to'));
+        if ((int) $request->input('assigned_to', 0) > 0) {
+            $query->where('assigned_to', (int) $request->input('assigned_to'));
         }
 
-        if ($request->filled('created_by')) {
-            $query->where('created_by', $request->input('created_by'));
+        if ((int) $request->input('created_by', 0) > 0) {
+            $query->where('created_by', (int) $request->input('created_by'));
         }
 
         // Branch filter (supports primary column and pivot branches)
