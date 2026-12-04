@@ -490,6 +490,7 @@ $(document).ready(function () {
             success: function (res) {
                 if (res.status && res.data) {
                     let d = res.data;
+                    $('#edit_credit_request_id').val(d.credit_request_id || id);
                     if (d.customer_id && $('#edit_customer_id option[value="' + d.customer_id + '"]').length === 0 && d.customer) {
                         let label = d.customer.name + ' | ' + (d.customer.mobile || '') + ' | ' + (d.customer.email || 'No Email');
                         let newOption = new Option(label, d.customer_id, true, true);

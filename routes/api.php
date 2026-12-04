@@ -64,7 +64,8 @@ Route::prefix('v1')->group(function () {
         Route::post('credit-request', [CreditRequestApiController::class, 'store']);
         Route::get('credit-requests/edit/{id}', [CreditRequestApiController::class, 'edit']);
         Route::get('credit-requests/{id}', [CreditRequestApiController::class, 'show']);
-        Route::post('credit-requests/update/{id}', [CreditRequestApiController::class, 'update']);
+        Route::match(['post', 'put', 'patch'], 'credit-requests/update/{id}', [CreditRequestApiController::class, 'update']);
+        Route::match(['put', 'patch'], 'credit-requests/{id}', [CreditRequestApiController::class, 'update']);
         Route::delete('credit-requests/{id}', [CreditRequestApiController::class, 'destroy']);
         Route::delete('credit-requests/delete/{id}', [CreditRequestApiController::class, 'destroy']);
         Route::post('credit-requests/approve-admin/{id}', [CreditRequestApiController::class, 'approveAdmin']);
