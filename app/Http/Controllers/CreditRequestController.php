@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\LeadRequirement;
 use App\Models\LeadSource;
+use App\Models\LeadStage;
 use App\Models\User;
 use App\Notifications\CreditRequestApprovedByAdmin;
 use App\Notifications\CreditRequestApprovedByProductManager;
@@ -29,16 +30,21 @@ class CreditRequestController extends Controller
         $data['leads']            = Lead::forUser($user)->with('customer')->orderBy('lead_id', 'DESC')->get();
         $data['leadSources']      = LeadSource::where('status', 1)->orderBy('lead_sources_id')->get();
         $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
-        $data['customers']        = Customer::forUser($user)
-            ->where('status', 1)
-            ->where(function ($q) {
-                $q->where('lead_stage_id', 6)
-                  ->orWhereHas('leads', function ($lq) {
-                      $lq->where('lead_stage_id', 6);
+        $saleClosedStageIds = LeadStage::whereRaw("LOWER(name) LIKE '%sale%' AND LOWER(name) LIKE '%close%'")
+            ->pluck('lead_stage_id')
+            ->all();
+
+        $customerQuery = Customer::forUser($user)->where('status', 1);
+        if (!empty($saleClosedStageIds)) {
+            $customerQuery->where(function ($q) use ($saleClosedStageIds) {
+                $q->whereIn('lead_stage_id', $saleClosedStageIds)
+                  ->orWhereHas('leads', function ($lq) use ($saleClosedStageIds) {
+                      $lq->whereIn('lead_stage_id', $saleClosedStageIds);
                   });
-            })
-            ->orderBy('name')
-            ->get();
+            });
+        }
+
+        $data['customers'] = $customerQuery->orderBy('name')->get();
 
         $customFields = \App\Models\CreditRequestCustomField::where('status', 1)->orderBy('sort_order', 'asc')->orderBy('id', 'asc')->get();
 
