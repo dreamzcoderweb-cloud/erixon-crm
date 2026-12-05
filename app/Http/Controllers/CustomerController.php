@@ -1338,7 +1338,13 @@ class CustomerController extends Controller
                 $leadStageId = $defaultSaleClosedId;
             }
 
-            $customer = Customer::withTrashed()->where('mobile', $mobileClean)->first();
+            $customer = Customer::withTrashed()
+                ->where(function ($q) use ($mobileClean) {
+                    $q->where('mobile', $mobileClean)
+                      ->orWhere('mobile', '+91' . $mobileClean)
+                      ->orWhere('mobile', '91' . $mobileClean);
+                })
+                ->first();
             if ($customer) {
                 if ($customer->trashed()) {
                     $customer->restore();
@@ -1409,7 +1415,15 @@ class CustomerController extends Controller
                 if ($leadStageId !== null) {
                     $createData['lead_stage_id'] = $leadStageId;
                 }
-                $newCustomer = Customer::create($createData);
+                try {
+                    $newCustomer = Customer::create($createData);
+                } catch (\Illuminate\Database\QueryException $e) {
+                    if ($e->getCode() === '23000') {
+                        $skipped++;
+                        continue;
+                    }
+                    throw $e;
+                }
 
                 // Sync pivot tables for branches and teams
                 if (!empty($rowBranchIds)) {

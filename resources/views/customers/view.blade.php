@@ -701,9 +701,9 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label class="form-label" for="import_customer_branch_ids">
-                                    <i class="bx bx-buildings me-1 text-primary"></i>Assign Branch(es) <span class="text-danger">*</span>
+                                    <i class="bx bx-buildings me-1 text-primary"></i>Assign Branch(es)
                                 </label>
-                                <select name="branch_ids[]" id="import_customer_branch_ids" class="form-select select2-multiple" multiple data-placeholder="Select Branch(es)" required>
+                                <select name="branch_ids[]" id="import_customer_branch_ids" class="form-select select2-multiple" multiple data-placeholder="Select Branch(es)">
                                     @foreach ($branches as $branch)
                                         <option value="{{ $branch->id }}" {{ (string) auth()->user()->branch_id === (string) $branch->id ? 'selected' : '' }}>
                                             {{ $branch->name }} ({{ $branch->code }})
@@ -714,9 +714,9 @@
                             </div>
                             <div class="col-md-6 mb-3">
                                 <label class="form-label" for="import_customer_team_ids">
-                                    <i class="bx bx-group me-1 text-info"></i>Assign Team(s) <span class="text-danger">*</span>
+                                    <i class="bx bx-group me-1 text-info"></i>Assign Team(s)
                                 </label>
-                                <select name="team_ids[]" id="import_customer_team_ids" class="form-select select2-multiple" multiple data-placeholder="Select Team(s)" required>
+                                <select name="team_ids[]" id="import_customer_team_ids" class="form-select select2-multiple" multiple data-placeholder="Select Team(s)">
                                     @if(isset($teams))
                                         @foreach ($teams as $team)
                                             <option value="{{ $team->id }}" data-branch="{{ $team->branch_id }}" {{ (string) auth()->user()->team_id === (string) $team->id ? 'selected' : '' }}>
@@ -805,33 +805,6 @@
                     .catch(() => {
                         $teamSelect.html('').trigger('change');
                     });
-            });
-
-            $('#importCustomerForm').on('submit', function(e) {
-                e.preventDefault();
-                let formData = new FormData(this);
-                $('#importCustomerBtn').prop('disabled', true).text('Importing...');
-                $.ajax({
-                    url: "{{ route('admin.customers.import') }}",
-                    type: "POST",
-                    data: formData,
-                    contentType: false,
-                    processData: false,
-                    success: function(res) {
-                        $('#importCustomerBtn').prop('disabled', false).text('Upload & Import');
-                        if (res.status) {
-                            $('#import-results').removeClass('d-none').html(`<strong>Import Success!</strong><br>${res.message}`);
-                            setTimeout(function() {
-                                $('#importCustomerModal').modal('hide');
-                                location.reload();
-                            }, 2000);
-                        }
-                    },
-                    error: function(xhr) {
-                        $('#importCustomerBtn').prop('disabled', false).text('Upload & Import');
-                        alert(xhr.responseJSON?.message || 'CSV Import failed.');
-                    }
-                });
             });
         });
     </script>

@@ -126,7 +126,7 @@
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label">Customer <span class="text-danger">*</span></label>
-                                <select name="customer_id" class="form-select" required>
+                                <select name="customer_id" id="add_customer_id" class="form-select select2-search" required style="width: 100%;">
                                     <option value="">-- Select Customer --</option>
                                     @foreach ($customers as $cust)
                                         <option value="{{ $cust->customer_id }}">{{ $cust->name }} ({{ $cust->mobile }})</option>
@@ -227,7 +227,7 @@
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label">Customer <span class="text-danger">*</span></label>
-                                <select name="customer_id" id="edit_customer_id" class="form-select" required>
+                                <select name="customer_id" id="edit_customer_id" class="form-select select2-search" required style="width: 100%;">
                                     <option value="">-- Select Customer --</option>
                                     @foreach ($customers as $cust)
                                         <option value="{{ $cust->customer_id }}">{{ $cust->name }} ({{ $cust->mobile }})</option>

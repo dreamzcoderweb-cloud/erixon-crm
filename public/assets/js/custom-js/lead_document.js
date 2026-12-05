@@ -35,6 +35,7 @@ $(document).ready(function () {
                     return `<span class="badge bg-label-info"><i class="bx bx-file me-1"></i>${data || 'N/A'}</span>`;
                 }
             },
+            //local path code
             {
                 data: 'file_name',
                 render: function (data, type, row) {
@@ -52,6 +53,26 @@ $(document).ready(function () {
                     `;
                 }
             },
+            //live path code
+//             {
+//     data: 'file_name',
+//     render: function (data, type, row) {
+//         if (type !== 'display') return data || 'N/A';
+
+//         let fileUrl = APP_URL + '/public/' + row.file_path.replace(/^public\//, '');
+
+//         return `
+//             <div>
+//                 <a href="${APP_URL}/admin/lead-documents/download/${row.lead_documents_id}" class="fw-semibold text-primary me-2">
+//                     <i class="bx bx-download me-1"></i>${data}
+//                 </a>
+//                 <a href="${fileUrl}" target="_blank" class="text-muted" title="View / Preview">
+//                     <i class="bx bx-show-alt"></i>
+//                 </a>
+//             </div>
+//         `;
+//     }
+// },
             {
                 data: 'uploader',
                 render: function (data, type, row) {

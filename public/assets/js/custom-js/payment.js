@@ -203,6 +203,36 @@ $(document).ready(function () {
         });
     }
 
+    $('#addPaymentModal').on('shown.bs.modal', function () {
+        if ($('#add_customer_id').hasClass('select2-hidden-accessible')) {
+            $('#add_customer_id').select2('destroy');
+        }
+        $('#add_customer_id').select2({
+            dropdownParent: $('#addPaymentModal'),
+            placeholder: '-- Select Customer --',
+            allowClear: true,
+            width: '100%'
+        });
+    });
+
+    $('#addPaymentModal').on('hidden.bs.modal', function () {
+        if ($('#add_customer_id').hasClass('select2-hidden-accessible')) {
+            $('#add_customer_id').val('').trigger('change');
+        }
+    });
+
+    $('#editPaymentModal').on('shown.bs.modal', function () {
+        if ($('#edit_customer_id').hasClass('select2-hidden-accessible')) {
+            $('#edit_customer_id').select2('destroy');
+        }
+        $('#edit_customer_id').select2({
+            dropdownParent: $('#editPaymentModal'),
+            placeholder: '-- Select Customer --',
+            allowClear: true,
+            width: '100%'
+        });
+    });
+
     $('.modal').on('hidden.bs.modal', function () {
         let form = $(this).find('form');
         if (form.length) {
@@ -260,7 +290,11 @@ $(document).ready(function () {
                 if (response.status) {
                     let payment = response.data;
                     $('#edit_payment_id').val(payment.payment_id);
-                    $('#edit_customer_id').val(payment.customer_id);
+                    if (payment.customer_id && $('#edit_customer_id option[value="' + payment.customer_id + '"]').length === 0 && payment.customer) {
+                        let label = payment.customer.name + (payment.customer.mobile ? ' (' + payment.customer.mobile + ')' : '');
+                        $('#edit_customer_id').append(new Option(label, payment.customer_id, true, true));
+                    }
+                    $('#edit_customer_id').val(payment.customer_id).trigger('change');
                     $('#edit_lead_requirement_id').val(payment.lead_requirement_id || '');
                     $('#edit_amount').val(payment.amount);
                     $('#edit_tax_percentage').val(payment.tax_percentage);
