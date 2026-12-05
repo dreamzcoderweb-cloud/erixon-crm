@@ -87,6 +87,56 @@ $(document).ready(function () {
         }
     }
 
+    // Store all Lead Requirement options for dynamic filtering by customer_type
+    const allLeadRequirementOptions = [];
+    $('#lead_requirement_id option').each(function () {
+        allLeadRequirementOptions.push({
+            id: $(this).val(),
+            text: $(this).text().trim(),
+            name: $(this).data('name') || $(this).text().trim(),
+            customerTypes: String($(this).data('customer-types') || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean)
+        });
+    });
+
+    function filterLeadRequirementsByCustomerType(custType) {
+        const $lr = $('#lead_requirement_id');
+        if (!$lr.length || allLeadRequirementOptions.length === 0) return;
+
+        const targetType = String(custType || $('#customer_type').val() || 'user').toLowerCase().trim();
+        const currentSelected = ($lr.val() || []).map(String);
+        const validSelected = [];
+
+        $lr.empty();
+        allLeadRequirementOptions.forEach(function (opt) {
+            let matches = false;
+            if (opt.customerTypes.length > 0) {
+                matches = opt.customerTypes.includes(targetType) || opt.customerTypes.includes('all');
+            } else {
+                // Fallback by requirement name if no prices configured yet
+                const low = opt.text.toLowerCase();
+                if (targetType === 'reseller') {
+                    matches = low.includes('reseller') || !low.includes('user');
+                } else {
+                    matches = low.includes('user') || !low.includes('reseller');
+                }
+            }
+
+            if (matches) {
+                const isSel = currentSelected.includes(String(opt.id));
+                if (isSel) validSelected.push(String(opt.id));
+                const optionEl = new Option(opt.text, opt.id, isSel, isSel);
+                $(optionEl).attr('data-name', opt.name);
+                $(optionEl).attr('data-customer-types', opt.customerTypes.join(','));
+                $lr.append(optionEl);
+            }
+        });
+
+        $lr.val(validSelected);
+        if ($.fn.select2 && $lr.hasClass('select2-hidden-accessible')) {
+            $lr.trigger('change.select2');
+        }
+    }
+
     // Initialize or re-align Select2 whenever modal is displayed
     $('#proposalModal').on('shown.bs.modal', function () {
         initSelect2Dropdowns();
@@ -152,13 +202,19 @@ $(document).ready(function () {
         const taxAmt = data && data.tax_amount !== undefined && data.tax_amount !== null && data.tax_amount !== '' ? parseFloat(data.tax_amount).toFixed(2) : '';
         const amount = data && data.amount !== undefined && data.amount !== null && data.amount !== '' ? parseFloat(data.amount).toFixed(2) : '';
 
+        const reqId = data && data.lead_requirement_id ? data.lead_requirement_id : '';
+        const reqName = data && data.lead_requirement_name ? String(data.lead_requirement_name).trim() : '';
+
         const rowHtml = `
             <tr class="item-row" data-row-idx="${itemRowIndex}">
                 <td>
+                    <input type="hidden" name="items[${itemRowIndex}][lead_requirement_id]" value="${escapeAttr(reqId)}">
+                    <input type="hidden" name="items[${itemRowIndex}][lead_requirement_name]" value="${escapeAttr(reqName)}">
                     <input type="text" class="form-control form-control-sm item-product-pkg"
                         name="items[${itemRowIndex}][product_package]"
                         value="${escapeAttr(rawName)}"
                         placeholder="e.g. 10K SMS, FB/Insta Plan, Custom Software" required>
+                    ${reqName ? `<small class="badge bg-label-primary mt-1">${escapeAttr(reqName)}</small>` : ''}
                 </td>
                 <td>
                     <input type="number" step="any" min="0" class="form-control form-control-sm item-pkg text-end"
@@ -398,6 +454,8 @@ $(document).ready(function () {
 
                     btnsHtml += `
                         <button type="button" class="btn btn-xs ${btnOutlineClass} btn-quick-add-slab shadow-none py-1 px-2 d-inline-flex align-items-center"
+                            data-req-id="${escapeAttr(item.reqId)}"
+                            data-req-name="${escapeAttr(item.reqName)}"
                             data-pkg-name="${escapeAttr(pkgLabelForRow)}"
                             data-qty="${qtyForRow}"
                             data-price="${slab.unit_price_paisa}"
@@ -457,8 +515,13 @@ $(document).ready(function () {
         });
     }
 
-    // Refresh available slabs on Requirement or Customer Type change
-    $('#lead_requirement_id, #customer_type').on('change', function () {
+    // Refresh available requirements & slabs on Customer Type / Requirement change
+    $('#customer_type').on('change', function () {
+        filterLeadRequirementsByCustomerType($(this).val());
+        loadRequirementSlabs();
+    });
+
+    $('#lead_requirement_id').on('change', function () {
         loadRequirementSlabs();
     });
 
@@ -468,6 +531,8 @@ $(document).ready(function () {
         const hasPrice = rawPrice !== undefined && rawPrice !== null && String(rawPrice) !== '';
 
         let slabData = {
+            lead_requirement_id: $(this).data('req-id') || '',
+            lead_requirement_name: $(this).data('req-name') || '',
             product_package: $(this).data('pkg-name') || '',
             package: $(this).data('qty') || 1,
             price: hasPrice ? rawPrice : '',
@@ -647,19 +712,6 @@ $(document).ready(function () {
                 }
             },
             {
-                data: 'total_amount',
-                render: function (data, type, row) {
-                    const num = parseFloat(data || 0);
-                    if (type !== 'display') return num;
-                    const formatted = '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    const subtotal = '₹' + parseFloat(row.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    return `
-                        <div class="fw-bold text-success fs-6">${formatted}</div>
-                        <div class="text-muted fs-tiny">Sub: ${subtotal}</div>
-                    `;
-                }
-            },
-            {
                 data: 'status',
                 className: 'text-center',
                 render: function (data, type) {
@@ -811,6 +863,7 @@ $(document).ready(function () {
         $('#customer_id').val('');
         $('#customer_name').val('');
         $('#customer_type').val('user');
+        filterLeadRequirementsByCustomerType('user');
         $('#customer_mobile').val('');
         $('#customer_email').val('');
         $('#sales_manager_name').val('');
@@ -918,6 +971,7 @@ $(document).ready(function () {
                 $('#customer_id').val(p.customer_id || '');
                 $('#customer_name').val(p.customer_name || '');
                 $('#customer_type').val(p.customer_type || 'user');
+                filterLeadRequirementsByCustomerType(p.customer_type || 'user');
                 $('#customer_mobile').val(p.customer_mobile || '');
                 $('#customer_email').val(p.customer_email || p.email || '');
                 $('#sales_manager_id').val(p.sales_manager_id || '');
@@ -1072,44 +1126,72 @@ $(document).ready(function () {
                 $('#view_sales_manager_mobile').text(p.sales_manager_mobile || 'N/A');
                 $('#view_proposal_date').text(p.created_at ? new Date(p.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-');
 
-                // Items
+                // Items grouped by Lead Requirement
                 let itemsHtml = '';
                 if (p.items && p.items.length > 0) {
-                    p.items.forEach((item, idx) => {
-                        const qtyVal = item.package !== undefined && item.package !== null && !isNaN(item.package) ? Number(item.package) : 0;
-                        const prodPkgName = item.product_package ? String(item.product_package).trim() : '';
-                        const hasDescriptiveName = prodPkgName !== '' && (isNaN(prodPkgName) || Number(prodPkgName) !== qtyVal);
-                        const pkgDisplay = hasDescriptiveName
-                            ? `<strong>${prodPkgName}</strong>` + (qtyVal > 0 ? `<br><small class="text-muted">Qty: ${qtyVal.toLocaleString('en-IN')}</small>` : '')
-                            : `<strong>${qtyVal > 0 ? qtyVal.toLocaleString('en-IN') : (prodPkgName || '-')}</strong>`;
-                        const price = '₹' + parseFloat(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-                        const baseAmtVal = item.subtotal !== undefined && item.subtotal !== null && !isNaN(item.subtotal) && Number(item.subtotal) > 0
-                            ? parseFloat(item.subtotal)
-                            : (qtyVal * parseFloat(item.price || 0));
-                        const baseAmt = '₹' + baseAmtVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                        const taxAmt = '₹' + parseFloat(item.tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                        const lineAmt = '₹' + parseFloat(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    const grouped = {};
+                    const groupOrder = [];
+                    p.items.forEach(item => {
+                        const gKey = (item.lead_requirement_name && String(item.lead_requirement_name).trim() !== '')
+                            ? String(item.lead_requirement_name).trim()
+                            : 'Packages';
+                        if (!grouped[gKey]) {
+                            grouped[gKey] = [];
+                            groupOrder.push(gKey);
+                        }
+                        grouped[gKey].push(item);
+                    });
 
-                        itemsHtml += `
-                            <tr>
-                                <td class="text-center">${idx + 1}</td>
-                                <td>${pkgDisplay}</td>
-                                <td class="text-end">${price}</td>
-                                <td class="text-end fw-semibold text-dark">${baseAmt}</td>
-                                <td class="text-center">${parseFloat(item.tax_percentage || 0)}%</td>
-                                <td class="text-end text-muted">${taxAmt}</td>
-                                <td class="text-end fw-bold text-primary">${lineAmt}</td>
-                            </tr>
-                        `;
+                    const showGroupHeaders = groupOrder.length > 1 || groupOrder[0] !== 'Packages';
+                    let rowNum = 0;
+
+                    groupOrder.forEach(gName => {
+                        const gItems = grouped[gName];
+                        if (showGroupHeaders) {
+                            itemsHtml += `
+                                <tr class="table-primary bg-opacity-10">
+                                    <td colspan="7" class="fw-bold text-primary">
+                                        <i class="bx bx-tag-alt me-1"></i>${gName}
+                                        <span class="badge bg-primary text-white ms-2">${gItems.length} ${gItems.length === 1 ? 'Package' : 'Packages'}</span>
+                                    </td>
+                                </tr>
+                            `;
+                        }
+
+                        gItems.forEach(item => {
+                            rowNum++;
+                            const qtyVal = item.package !== undefined && item.package !== null && !isNaN(item.package) ? Number(item.package) : 0;
+                            const prodPkgName = item.product_package ? String(item.product_package).trim() : '';
+                            const hasDescriptiveName = prodPkgName !== '' && (isNaN(prodPkgName) || Number(prodPkgName) !== qtyVal);
+                            const pkgDisplay = hasDescriptiveName
+                                ? `<strong>${prodPkgName}</strong>` + (qtyVal > 0 ? `<br><small class="text-muted">Qty: ${qtyVal.toLocaleString('en-IN')}</small>` : '')
+                                : `<strong>${qtyVal > 0 ? qtyVal.toLocaleString('en-IN') : (prodPkgName || '-')}</strong>`;
+                            const price = '₹' + parseFloat(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+                            const baseAmtVal = item.subtotal !== undefined && item.subtotal !== null && !isNaN(item.subtotal) && Number(item.subtotal) > 0
+                                ? parseFloat(item.subtotal)
+                                : (qtyVal * parseFloat(item.price || 0));
+                            const baseAmt = '₹' + baseAmtVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                            const taxAmt = '₹' + parseFloat(item.tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                            const lineAmt = '₹' + parseFloat(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+                            itemsHtml += `
+                                <tr>
+                                    <td class="text-center">${rowNum}</td>
+                                    <td>${pkgDisplay}</td>
+                                    <td class="text-end">${price}</td>
+                                    <td class="text-end fw-semibold text-dark">${baseAmt}</td>
+                                    <td class="text-center">${parseFloat(item.tax_percentage || 0)}%</td>
+                                    <td class="text-end text-muted">${taxAmt}</td>
+                                    <td class="text-end fw-bold text-primary">${lineAmt}</td>
+                                </tr>
+                            `;
+                        });
                     });
                 } else {
                     itemsHtml = `<tr><td colspan="7" class="text-center text-muted py-2">No packages found.</td></tr>`;
                 }
 
                 $('#view_items_tbody').html(itemsHtml);
-                $('#view_subtotal').text('₹' + parseFloat(p.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-                $('#view_total_tax').text('₹' + parseFloat(p.total_tax || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-                $('#view_total_amount').text('₹' + parseFloat(p.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
                 // Notes
                 if (p.notes && p.notes.trim() !== '') {

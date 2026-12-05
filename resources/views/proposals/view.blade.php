@@ -205,7 +205,6 @@
                         <th>Lead Requirement</th>
                         <th>Product Packages</th>
                         <th>Sales Manager</th>
-                        <th>Total Amount</th>
                         <th class="text-center" style="width: 90px;">Status</th>
                         <th style="width: 130px;" class="text-center">Actions</th>
                     </tr>
@@ -316,7 +315,12 @@
                         <select class="form-select" id="lead_requirement_id" name="lead_requirement_id[]" multiple style="width: 100%;">
                             @if(isset($leadRequirements))
                                 @foreach($leadRequirements as $lr)
-                                    <option value="{{ $lr->lead_requirements_id }}" data-name="{{ $lr->name }}">{{ $lr->name }}</option>
+                                    @php
+                                        $lrTypes = $lr->relationLoaded('prices')
+                                            ? $lr->prices->pluck('customer_type')->filter()->map(fn($t) => strtolower(trim($t)))->unique()->implode(',')
+                                            : '';
+                                    @endphp
+                                    <option value="{{ $lr->lead_requirements_id }}" data-name="{{ $lr->name }}" data-customer-types="{{ $lrTypes }}">{{ $lr->name }}</option>
                                 @endforeach
                             @endif
                         </select>
@@ -514,20 +518,6 @@
                         <tbody id="view_items_tbody">
                             <!-- Items populated via JS -->
                         </tbody>
-                        <tfoot class="table-light">
-                            <tr>
-                                <th colspan="6" class="text-end fw-bold">Subtotal:</th>
-                                <th class="text-end fw-bold" id="view_subtotal">₹0.00</th>
-                            </tr>
-                            <tr>
-                                <th colspan="6" class="text-end fw-bold">Total Tax:</th>
-                                <th class="text-end fw-bold text-muted" id="view_total_tax">₹0.00</th>
-                            </tr>
-                            <tr class="table-primary">
-                                <th colspan="6" class="text-end fw-bolder fs-6 text-primary">Grand Total:</th>
-                                <th class="text-end fw-bolder fs-6 text-primary" id="view_total_amount">₹0.00</th>
-                            </tr>
-                        </tfoot>
                     </table>
                 </div>
 

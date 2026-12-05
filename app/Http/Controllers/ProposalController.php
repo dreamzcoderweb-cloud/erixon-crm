@@ -27,7 +27,10 @@ class ProposalController extends Controller
 
         $user = Auth::user();
         $data['customers'] = Customer::forUser($user)->where('status', 1)->orderBy('name')->get();
-        $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
+        $data['leadRequirements'] = LeadRequirement::with('prices:lead_requirement_id,customer_type')
+            ->where('status', 1)
+            ->orderBy('name')
+            ->get();
 
         // Fetch Sales Managers safely (handles missing 'Sales Manager' role gracefully)
         $data['salesManagers'] = User::getSalesManagersForDropdown();
@@ -146,9 +149,11 @@ class ProposalController extends Controller
             'sales_manager_mobile'   => ['nullable', 'string', 'max:20'],
             'notes'                  => ['nullable', 'string'],
             'items'                  => ['required', 'array', 'min:1'],
-            'items.*.package'        => ['nullable', 'numeric', 'min:0'],
-            'items.*.product_package'=> ['nullable'],
-            'items.*.price'          => ['required', 'numeric', 'min:0'],
+            'items.*.package'               => ['nullable', 'numeric', 'min:0'],
+            'items.*.product_package'       => ['nullable'],
+            'items.*.lead_requirement_id'   => ['nullable', 'integer'],
+            'items.*.lead_requirement_name' => ['nullable', 'string', 'max:255'],
+            'items.*.price'                 => ['required', 'numeric', 'min:0'],
             'items.*.subtotal'       => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_percentage' => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_amount'     => ['nullable', 'numeric', 'min:0'],
@@ -271,6 +276,8 @@ class ProposalController extends Controller
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
 
+        $this->resolveItemRequirements($proposal);
+
         return response()->json([
             'status' => true,
             'data'   => $proposal,
@@ -342,9 +349,11 @@ class ProposalController extends Controller
             'notes'                  => ['nullable', 'string'],
             'status'                 => ['nullable', 'string', 'max:30'],
             'items'                  => ['required', 'array', 'min:1'],
-            'items.*.package'        => ['nullable', 'numeric', 'min:0'],
-            'items.*.product_package'=> ['nullable'],
-            'items.*.price'          => ['required', 'numeric', 'min:0'],
+            'items.*.package'               => ['nullable', 'numeric', 'min:0'],
+            'items.*.product_package'       => ['nullable'],
+            'items.*.lead_requirement_id'   => ['nullable', 'integer'],
+            'items.*.lead_requirement_name' => ['nullable', 'string', 'max:255'],
+            'items.*.price'                 => ['required', 'numeric', 'min:0'],
             'items.*.subtotal'       => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_percentage' => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_amount'     => ['nullable', 'numeric', 'min:0'],
@@ -499,7 +508,79 @@ class ProposalController extends Controller
             'creator',
         ])->findOrFail($id);
 
+        $this->resolveItemRequirements($proposal);
+
         return view('proposals.print', compact('proposal'));
+    }
+
+    /**
+     * Populate lead_requirement_id / lead_requirement_name on legacy proposal items
+     * by matching LeadRequirementPrice slabs against the proposal's requirements.
+     */
+    private function resolveItemRequirements(Proposal $proposal): void
+    {
+        if (!$proposal->items || $proposal->items->isEmpty()) {
+            return;
+        }
+
+        $reqNames = array_values(array_filter(array_map('trim', explode(',', (string) ($proposal->lead_requirement_name ?? '')))));
+        $reqs = collect();
+        if (!empty($reqNames)) {
+            $reqs = LeadRequirement::whereIn('name', $reqNames)->get()->keyBy('lead_requirements_id');
+        }
+        if ($reqs->isEmpty() && !empty($proposal->lead_requirement_id)) {
+            $reqs = LeadRequirement::where('lead_requirements_id', $proposal->lead_requirement_id)->get()->keyBy('lead_requirements_id');
+        }
+
+        $reqIds = $reqs->keys()->all();
+        $prices = !empty($reqIds)
+            ? \App\Models\LeadRequirementPrice::whereIn('lead_requirement_id', $reqIds)->get()
+            : collect();
+
+        foreach ($proposal->items as $item) {
+            if (!empty($item->lead_requirement_name)) {
+                continue;
+            }
+
+            if ($reqs->count() === 1) {
+                $onlyReq = $reqs->first();
+                $item->lead_requirement_id = $onlyReq->lead_requirements_id;
+                $item->lead_requirement_name = $onlyReq->name;
+                continue;
+            }
+
+            if ($prices->isNotEmpty()) {
+                $itemPrice = round((float) $item->price, 4);
+                $itemQty = (float) $item->package;
+                $custType = strtolower((string) ($proposal->customer_type ?? ''));
+
+                $match = $prices->first(function ($p) use ($itemPrice, $itemQty, $custType) {
+                    $priceMatch = abs(round((float) $p->unit_price_paisa, 4) - $itemPrice) < 0.0001;
+                    $qtyMatch = abs((float) $p->quantity - $itemQty) < 0.01;
+                    $typeMatch = empty($custType) || strtolower((string) $p->customer_type) === $custType || $p->customer_type === 'all';
+                    return $priceMatch && $qtyMatch && $typeMatch;
+                });
+
+                if (!$match) {
+                    $match = $prices->first(function ($p) use ($itemPrice, $itemQty) {
+                        return abs(round((float) $p->unit_price_paisa, 4) - $itemPrice) < 0.0001
+                            && abs((float) $p->quantity - $itemQty) < 0.01;
+                    });
+                }
+
+                if (!$match) {
+                    $match = $prices->first(function ($p) use ($itemPrice) {
+                        return abs(round((float) $p->unit_price_paisa, 4) - $itemPrice) < 0.0001;
+                    });
+                }
+
+                if ($match && isset($reqs[$match->lead_requirement_id])) {
+                    $matchedReq = $reqs[$match->lead_requirement_id];
+                    $item->lead_requirement_id = $matchedReq->lead_requirements_id;
+                    $item->lead_requirement_name = $matchedReq->name;
+                }
+            }
+        }
     }
 
     /**
