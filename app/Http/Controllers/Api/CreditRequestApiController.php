@@ -131,7 +131,7 @@ class CreditRequestApiController extends Controller
                 'lead_requirements' => $leadRequirements,
                 'custom_fields'     => $customFields,
                 'status_options'    => [
-                    'Pending Admin Approval',
+                    'Pending Accountant / HR Approval',
                     'Forwarded to Product Manager',
                     'Credit Added',
                     'Rejected',
@@ -146,7 +146,7 @@ class CreditRequestApiController extends Controller
                     'requested_by'      => $currentUser->id,
                     'requested_by_name' => $currentUser->name,
                     'is_estimate'       => 0,
-                    'status'            => 'Pending Admin Approval',
+                    'status'            => 'Pending Accountant / HR Approval',
                 ],
             ],
         ]);
@@ -330,7 +330,7 @@ class CreditRequestApiController extends Controller
         // Summary counts for current user's scope
         $summaryQuery = CreditRequest::forUser($currentUser);
         $totalCount            = (clone $summaryQuery)->count();
-        $pendingAdminCount     = (clone $summaryQuery)->where('status', 'Pending Admin Approval')->count();
+        $pendingAdminCount     = (clone $summaryQuery)->whereIn('status', ['Pending Accountant / HR Approval', 'Pending Admin Approval'])->count();
         $forwardedPmCount      = (clone $summaryQuery)->where('status', 'Forwarded to Product Manager')->count();
         $creditAddedCount      = (clone $summaryQuery)->where('status', 'Credit Added')->count();
         $rejectedCount         = (clone $summaryQuery)->where('status', 'Rejected')->count();
@@ -462,7 +462,7 @@ class CreditRequestApiController extends Controller
                 'is_estimate'         => $isEstimate,
                 'phone'               => !empty($validated['phone']) ? $validated['phone'] : ($customer->mobile ?? null),
                 'email'               => !empty($validated['email']) ? $validated['email'] : ($customer->email ?? null),
-                'status'              => 'Pending Admin Approval',
+                'status'              => 'Pending Accountant / HR Approval',
                 'requested_by'        => $currentUser->id,
                 'custom_fields'       => $customFieldsData,
             ]);
@@ -492,7 +492,7 @@ class CreditRequestApiController extends Controller
                 $this->sendPushNotification(
                     $currentUser,
                     'Credit Request Submitted',
-                    "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Admin Approval).",
+                    "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Accountant / HR Approval).",
                     ['credit_request_id' => $creditRequest->credit_request_id, 'status' => $creditRequest->status]
                 );
             }
@@ -510,7 +510,7 @@ class CreditRequestApiController extends Controller
                 $this->sendPushNotification(
                     $adminUser,
                     'New Credit Request Pending Approval',
-                    "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Admin Approval).",
+                    "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Accountant / HR Approval).",
                     ['credit_request_id' => $creditRequest->credit_request_id, 'status' => $creditRequest->status]
                 );
             }
@@ -522,7 +522,7 @@ class CreditRequestApiController extends Controller
 
         return response()->json([
             'status'  => true,
-            'message' => "{$msgType} submitted successfully (Pending Admin Approval).",
+            'message' => "{$msgType} submitted successfully (Pending Accountant / HR Approval).",
             'data'    => $this->formatCreditRequestItem($creditRequest),
         ], 201);
     }
@@ -1070,6 +1070,7 @@ class CreditRequestApiController extends Controller
     {
         $newStatus = $request->input('status');
         $validStatuses = [
+            'Pending Accountant / HR Approval',
             'Pending Admin Approval',
             'Forwarded to Product Manager',
             'Credit Added',
@@ -1118,10 +1119,11 @@ class CreditRequestApiController extends Controller
     private function formatCreditRequestItem(CreditRequest $cr): array
     {
         $statusBadges = [
-            'Pending Admin Approval'       => 'warning',
-            'Forwarded to Product Manager' => 'info',
-            'Credit Added'                 => 'success',
-            'Rejected'                     => 'danger',
+            'Pending Accountant / HR Approval' => 'warning',
+            'Pending Admin Approval'           => 'warning',
+            'Forwarded to Product Manager'     => 'info',
+            'Credit Added'                     => 'success',
+            'Rejected'                         => 'danger',
         ];
 
         return [

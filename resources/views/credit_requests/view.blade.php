@@ -97,7 +97,7 @@
                             <label class="form-label fw-semibold">Status</label>
                             <select name="status" id="statusFilter" class="form-select form-select-sm">
                                 <option value="">-- All Statuses --</option>
-                                <option value="Pending Admin Approval">Pending Admin Approval</option>
+                                <option value="Pending Accountant / HR Approval">Pending Accountant / HR Approval</option>
                                 <option value="Forwarded to Product Manager">Forwarded to Product Manager</option>
                                 <option value="Credit Added">Credit Added</option>
                                 <option value="Rejected">Rejected</option>

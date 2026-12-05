@@ -14,7 +14,7 @@ return new class extends Migration
     {
         if (Schema::hasTable('credit_requests')) {
             // Modify status column to VARCHAR(100) to safely allow 'Forwarded to Product Manager'
-            DB::statement("ALTER TABLE `credit_requests` MODIFY COLUMN `status` VARCHAR(100) NOT NULL DEFAULT 'Pending Admin Approval'");
+            DB::statement("ALTER TABLE `credit_requests` MODIFY COLUMN `status` VARCHAR(100) NOT NULL DEFAULT 'Pending Accountant / HR Approval'");
         }
     }
 

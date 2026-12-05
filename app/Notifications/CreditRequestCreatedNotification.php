@@ -23,11 +23,11 @@ class CreditRequestCreatedNotification extends Notification
 
         if ($notifiable->id == $this->creditRequest->requested_by) {
             $title = 'Credit Request Submitted';
-            $message = "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Admin Approval).";
+            $message = "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Accountant / HR Approval).";
         } else {
             $requesterName = $this->creditRequest->requester ? $this->creditRequest->requester->name : 'Sales Staff';
             $title = 'New Credit Request Pending Approval';
-            $message = "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Admin Approval).";
+            $message = "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Accountant / HR Approval).";
         }
 
         return [

@@ -650,7 +650,7 @@ class CustomerController extends Controller
                 'requirement_name'  => $cr->leadRequirement?->name ?? '-',
                 'source_name'       => $cr->leadSource?->name ?? '-',
                 'credit_amount'     => '₹' . number_format((float)($cr->credit_amount ?? 0), 2),
-                'status'            => $cr->status ?? 'Pending Admin Approval',
+                'status'            => $cr->status ?? 'Pending Accountant / HR Approval',
                 'requester_name'    => $cr->requester?->name ?? 'Staff',
             ];
         });

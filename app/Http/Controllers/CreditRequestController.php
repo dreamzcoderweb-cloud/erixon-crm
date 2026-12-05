@@ -215,7 +215,7 @@ class CreditRequestController extends Controller
             'is_estimate'         => !empty($validated['is_estimate']) ? true : false,
             'phone'               => $validated['phone'] ?? $customer->mobile ?? null,
             'email'               => $validated['email'] ?? $customer->email ?? null,
-            'status'              => 'Pending Admin Approval',
+            'status'              => 'Pending Accountant / HR Approval',
             'requested_by'        => Auth::id(),
             'custom_fields'       => $customFieldsData,
         ]);
@@ -234,7 +234,7 @@ class CreditRequestController extends Controller
                 $this->sendPushNotification(
                     $requester,
                     'Credit Request Submitted',
-                    "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Admin Approval).",
+                    "Your credit request of ₹{$amount} for {$customerName} has been submitted (Pending Accountant / HR Approval).",
                     ['credit_request_id' => $creditRequest->credit_request_id, 'id' => $creditRequest->credit_request_id, 'status' => $creditRequest->status, 'type' => 'credit_request']
                 );
             }
@@ -253,7 +253,7 @@ class CreditRequestController extends Controller
                 $this->sendPushNotification(
                     $adminUser,
                     'New Credit Request Pending Approval',
-                    "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Admin Approval).",
+                    "{$requesterName} submitted a credit request of ₹{$amount} for {$customerName} (Pending Accountant / HR Approval).",
                     ['credit_request_id' => $creditRequest->credit_request_id, 'id' => $creditRequest->credit_request_id, 'status' => $creditRequest->status, 'type' => 'credit_request']
                 );
             }
@@ -265,7 +265,7 @@ class CreditRequestController extends Controller
 
         return response()->json([
             'status'  => true,
-            'message' => "{$msgType} submitted successfully (Pending Admin Approval).",
+            'message' => "{$msgType} submitted successfully (Pending Accountant / HR Approval).",
             'data'    => $creditRequest
         ]);
     }

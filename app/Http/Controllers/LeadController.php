@@ -753,7 +753,7 @@ class LeadController extends Controller
                     'email'         => $customer->email ?? null,
                     'credit_amount' => $lead->expected_amount ?? 0.00,
                     'is_estimate'   => false,
-                    'status'        => 'Pending Admin Approval',
+                    'status'        => 'Pending Accountant / HR Approval',
                     'requested_by'  => Auth::id(),
                 ]);
             }

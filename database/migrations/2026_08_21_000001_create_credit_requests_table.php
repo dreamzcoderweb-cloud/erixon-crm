@@ -18,12 +18,12 @@ return new class extends Migration
             $table->decimal('credit_amount', 12, 2)->default(0.00);
             $table->boolean('is_estimate')->default(false);
             $table->enum('status', [
-                'Pending Admin Approval',
+                'Pending Accountant / HR Approval',
                 'Approved by Admin',
                 'Forwarded to Support',
                 'Credit Added',
                 'Rejected'
-            ])->default('Pending Admin Approval');
+            ])->default('Pending Accountant / HR Approval');
             $table->unsignedBigInteger('admin_approved_by')->nullable();
             $table->timestamp('admin_approved_at')->nullable();
             $table->text('admin_remarks')->nullable();
