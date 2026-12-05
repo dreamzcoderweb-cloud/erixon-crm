@@ -756,7 +756,7 @@
         </div>
     </div>
 
-    @include('customers.details_modal')
+    @include('customers.details_modal', ['showCreditRequestsTab' => true])
 
     @push('scripts')
     <script>

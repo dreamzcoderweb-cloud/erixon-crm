@@ -863,7 +863,7 @@ $(document).ready(function () {
     // -------------------------------------------------------------
     function initCdmDataTable(selector) {
         if ($.fn.DataTable.isDataTable(selector)) {
-            $(selector).DataTable().clear().destroy();
+            $(selector).DataTable().destroy();
         }
         return $(selector).DataTable({
             pageLength: 5,
@@ -908,7 +908,7 @@ $(document).ready(function () {
         $('#cdm_sale_closed_banner').addClass('d-none');
 
         // Reset tables and destroy previous DataTables
-        ['#cdm_calls_table', '#cdm_leads_table', '#cdm_demos_table', '#cdm_proposals_table', '#cdm_followups_table'].forEach(function(sel) {
+        ['#cdm_calls_table', '#cdm_leads_table', '#cdm_demos_table', '#cdm_proposals_table', '#cdm_followups_table', '#cdm_credit_requests_table'].forEach(function(sel) {
             if ($.fn.DataTable.isDataTable(sel)) {
                 $(sel).DataTable().clear().destroy();
             }
@@ -923,6 +923,7 @@ $(document).ready(function () {
         $('#cdm_demos_tbody').empty();
         $('#cdm_proposals_tbody').empty();
         $('#cdm_followups_tbody').empty();
+        $('#cdm_credit_requests_tbody').empty();
 
         $.ajax({
             url: APP_URL + '/admin/customers/details/' + customerId,
@@ -965,6 +966,7 @@ $(document).ready(function () {
                 $('#cdm_tab_count_demos').text(stats.total_demo_processes || 0);
                 $('#cdm_tab_count_proposals').text(stats.total_proposals || 0);
                 $('#cdm_tab_count_followups').text(stats.total_followups || 0);
+                $('#cdm_tab_count_credit_requests').text(stats.total_credit_requests || 0);
 
                 // Sale Closed Banner
                 if (sc && sc.is_closed) {
@@ -1172,6 +1174,42 @@ $(document).ready(function () {
                 });
                 $('#cdm_followups_tbody').html(fuHtml);
                 initCdmDataTable('#cdm_followups_table');
+
+                // 6. Credit Requests Tab (only rendered on Customer List modal)
+                if ($('#cdm_credit_requests_table').length) {
+                    let creditRequests = d.credit_requests || [];
+                    let crHtml = '';
+                    creditRequests.forEach(function (cr, idx) {
+                        let stLower = (cr.status || '').toLowerCase();
+                        let stBadge = '<span class="badge bg-label-warning">' + (cr.status || 'Pending') + '</span>';
+                        if (stLower.includes('credit added') || stLower.includes('approved')) {
+                            stBadge = '<span class="badge bg-label-success">' + cr.status + '</span>';
+                        } else if (stLower.includes('reject')) {
+                            stBadge = '<span class="badge bg-label-danger">' + cr.status + '</span>';
+                        } else if (stLower.includes('forward')) {
+                            stBadge = '<span class="badge bg-label-info">' + cr.status + '</span>';
+                        }
+
+                        let typeBadge = cr.type_label === 'Estimate Credit'
+                            ? '<span class="badge bg-label-info">Estimate Credit</span>'
+                            : '<span class="badge bg-label-primary">Direct Credit</span>';
+
+                        crHtml += `
+                            <tr>
+                                <td class="text-center">${idx + 1}</td>
+                                <td><small class="text-muted">${cr.created_at}</small></td>
+                                <td>${typeBadge}</td>
+                                <td><span class="badge bg-label-info">${cr.requirement_name}</span></td>
+                                <td><small class="text-muted">${cr.source_name}</small></td>
+                                <td><strong class="text-success">${cr.credit_amount}</strong></td>
+                                <td>${stBadge}</td>
+                                <td><i class="bx bx-user me-1 text-muted"></i>${cr.requester_name}</td>
+                            </tr>
+                        `;
+                    });
+                    $('#cdm_credit_requests_tbody').html(crHtml);
+                    initCdmDataTable('#cdm_credit_requests_table');
+                }
 
                 $('#cdm_loading').addClass('d-none');
                 $('#cdm_content').removeClass('d-none');

@@ -627,6 +627,34 @@ class CustomerController extends Controller
             ];
         });
 
+        // 7. Formatted Credit Requests for this customer
+        $creditRequests = \App\Models\CreditRequest::where(function ($q) use ($customer) {
+            $q->where('customer_id', $customer->customer_id);
+            if (!empty($customer->mobile)) {
+                $q->orWhere('phone', $customer->mobile);
+            }
+        })
+        ->with([
+            'leadRequirement:lead_requirements_id,name',
+            'leadSource:lead_sources_id,name',
+            'requester:id,name',
+        ])
+        ->orderBy('credit_request_id', 'desc')
+        ->get();
+
+        $formattedCreditRequests = $creditRequests->map(function ($cr) {
+            return [
+                'credit_request_id' => $cr->credit_request_id,
+                'created_at'        => $cr->created_at ? Carbon::parse($cr->created_at)->format('d-m-Y h:i A') : '-',
+                'type_label'        => $cr->is_estimate ? 'Estimate Credit' : 'Direct Credit',
+                'requirement_name'  => $cr->leadRequirement?->name ?? '-',
+                'source_name'       => $cr->leadSource?->name ?? '-',
+                'credit_amount'     => '₹' . number_format((float)($cr->credit_amount ?? 0), 2),
+                'status'            => $cr->status ?? 'Pending Admin Approval',
+                'requester_name'    => $cr->requester?->name ?? 'Staff',
+            ];
+        });
+
         return response()->json([
             'status' => true,
             'data'   => [
@@ -648,19 +676,21 @@ class CustomerController extends Controller
                     'assigned_by_name' => $customer->assignedBy?->name ?: '-',
                     'created_at'       => $customer->created_at ? Carbon::parse($customer->created_at)->format('d-m-Y h:i A') : '-',
                 ],
-                'sale_closed'    => $saleClosedDetails,
-                'call_logs'      => $formattedCalls,
-                'leads'          => $formattedLeads,
-                'demo_processes' => $formattedDemos,
-                'proposals'      => $formattedProposals,
-                'followups'      => $formattedFollowups,
-                'stats'          => [
-                    'total_calls'          => $formattedCalls->count(),
-                    'total_leads'          => $formattedLeads->count(),
-                    'is_sale_closed'       => $isSaleClosed,
-                    'total_demo_processes' => $formattedDemos->count(),
-                    'total_proposals'      => $formattedProposals->count(),
-                    'total_followups'      => $formattedFollowups->count(),
+                'sale_closed'     => $saleClosedDetails,
+                'call_logs'       => $formattedCalls,
+                'leads'           => $formattedLeads,
+                'demo_processes'  => $formattedDemos,
+                'proposals'       => $formattedProposals,
+                'followups'       => $formattedFollowups,
+                'credit_requests' => $formattedCreditRequests,
+                'stats'           => [
+                    'total_calls'           => $formattedCalls->count(),
+                    'total_leads'           => $formattedLeads->count(),
+                    'is_sale_closed'        => $isSaleClosed,
+                    'total_demo_processes'  => $formattedDemos->count(),
+                    'total_proposals'       => $formattedProposals->count(),
+                    'total_followups'       => $formattedFollowups->count(),
+                    'total_credit_requests' => $formattedCreditRequests->count(),
                 ],
             ]
         ]);

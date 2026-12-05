@@ -664,7 +664,7 @@
     </div>
     @endcan
 
-    @include('customers.details_modal')
+    @include('customers.details_modal', ['showCreditRequestsTab' => false])
 
     <script>
         window.customLeadFields = @json($customFields ?? []);

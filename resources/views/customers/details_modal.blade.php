@@ -163,6 +163,13 @@
                                         <i class="bx bx-calendar-event me-1"></i> Follow-ups (<span id="cdm_tab_count_followups">0</span>)
                                     </button>
                                 </li>
+                                @if(!empty($showCreditRequestsTab))
+                                <li class="nav-item">
+                                    <button type="button" class="nav-link fw-semibold" role="tab" data-bs-toggle="tab" data-bs-target="#cdm_tab_credit_requests">
+                                        <i class="bx bx-credit-card me-1"></i> Credit Requests (<span id="cdm_tab_count_credit_requests">0</span>)
+                                    </button>
+                                </li>
+                                @endif
                             </ul>
 
                             <div class="tab-content border rounded p-3 bg-white">
@@ -366,6 +373,35 @@
                                         </table>
                                     </div>
                                 </div>
+
+                                @if(!empty($showCreditRequestsTab))
+                                <!-- Tab 7: Credit Requests -->
+                                <div class="tab-pane fade" id="cdm_tab_credit_requests" role="tabpanel">
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <h6 class="mb-0 fw-bold"><i class="bx bx-credit-card me-1"></i> Credit Request History</h6>
+                                        <small class="text-muted">Credit requests submitted for this customer</small>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-striped table-hover align-middle w-100" id="cdm_credit_requests_table">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th style="width: 40px;">#</th>
+                                                    <th>Date</th>
+                                                    <th>Type</th>
+                                                    <th>Requirement</th>
+                                                    <th>Lead Source</th>
+                                                    <th>Credit Amount</th>
+                                                    <th>Status</th>
+                                                    <th>Requested By</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="cdm_credit_requests_tbody">
+                                                <!-- Dynamic rows -->
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                @endif
                             </div>
                         </div>
                     </div>
