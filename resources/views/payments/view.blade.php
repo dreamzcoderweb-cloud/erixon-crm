@@ -92,14 +92,20 @@
                     <thead class="table-light">
                         <tr>
                             <th>#</th>
-                            <th>Customer</th>
-                            <th>Lead Requirement</th>
-                            <th>Amount</th>
-                            <th>Tax %</th>
-                            <th>Tax Amount</th>
-                            <th>Total Amount</th>
-                            <th>Payment Method</th>
-                            <th>Payment Date</th>
+                            @if(!empty($visibleColumns) && count($visibleColumns) > 0)
+                                @foreach($visibleColumns as $col)
+                                    <th>{{ $col['label'] }}</th>
+                                @endforeach
+                            @else
+                                <th>Customer</th>
+                                <th>Lead Requirement</th>
+                                <th>Amount</th>
+                                <th>Tax %</th>
+                                <th>Tax Amount</th>
+                                <th>Total Amount</th>
+                                <th>Payment Method</th>
+                                <th>Payment Date</th>
+                            @endif
                             <th>Screenshot</th>
                             <th>Actions</th>
                         </tr>

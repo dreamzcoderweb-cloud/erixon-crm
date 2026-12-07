@@ -205,6 +205,7 @@ $(function () {
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
         `);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     let dragItem = null;

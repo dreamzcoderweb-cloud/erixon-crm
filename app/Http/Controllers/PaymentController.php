@@ -22,8 +22,39 @@ class PaymentController extends Controller
         $data['customers']        = Customer::forUser($user)->where('status', 1)->orderBy('name')->get();
         $data['leadSources']      = LeadSource::where('status', 1)->orderBy('lead_sources_id')->get();
         $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
-        $data['visibleColumns']   = \App\Models\LeadSetting::getSettings()->payment_list_columns;
-        $data['customFields']     = \App\Models\PaymentCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
+        $customFields = \App\Models\PaymentCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
+        $data['customFields'] = $customFields;
+
+        $standardFields = [
+            'customer'         => 'Customer',
+            'lead_requirement' => 'Lead Requirement',
+            'amount'           => 'Amount',
+            'tax_percentage'   => 'Tax %',
+            'tax_amount'       => 'Tax Amount',
+            'total_amount'     => 'Total Amount',
+            'payment_method'   => 'Payment Method',
+            'payment_date'     => 'Payment Date',
+            'tax_number'       => 'Tax / GST Number',
+            'created_by'       => 'Created By',
+        ];
+        $allFieldsMap = [];
+        foreach ($standardFields as $k => $lbl) {
+            $allFieldsMap[$k] = ['key' => $k, 'label' => $lbl, 'type' => 'standard'];
+        }
+        foreach ($customFields as $cf) {
+            $allFieldsMap[$cf->field_name] = ['key' => $cf->field_name, 'label' => $cf->field_label, 'type' => 'custom', 'field' => $cf];
+        }
+        $savedColumns = \App\Models\LeadSetting::getSettings()->payment_list_columns;
+        if (empty($savedColumns) || !is_array($savedColumns)) {
+            $savedColumns = ['customer', 'lead_requirement', 'amount', 'tax_percentage', 'tax_amount', 'total_amount', 'payment_method', 'payment_date'];
+        } else {
+            $savedColumns = array_values(array_filter($savedColumns, fn ($k) => isset($allFieldsMap[$k])));
+        }
+        $visibleColumns = [];
+        foreach ($savedColumns as $k) {
+            $visibleColumns[] = $allFieldsMap[$k];
+        }
+        $data['visibleColumns'] = $visibleColumns;
 
         return view('payments.view', $data);
     }

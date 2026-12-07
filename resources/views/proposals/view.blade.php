@@ -200,12 +200,18 @@
                 <thead class="table-light">
                     <tr>
                         <th style="width: 40px;" class="text-center">#</th>
-                        <th style="width: 140px;">Proposal No</th>
-                        <th>Customer Details</th>
-                        <th>Lead Requirement</th>
-                        <th>Product Packages</th>
-                        <th>Sales Manager</th>
-                        <th class="text-center" style="width: 90px;">Status</th>
+                        @if(!empty($visibleColumns) && count($visibleColumns) > 0)
+                            @foreach($visibleColumns as $col)
+                                <th>{{ $col['label'] }}</th>
+                            @endforeach
+                        @else
+                            <th style="width: 140px;">Proposal No</th>
+                            <th>Customer Details</th>
+                            <th>Lead Requirement</th>
+                            <th>Product Packages</th>
+                            <th>Sales Manager</th>
+                            <th class="text-center" style="width: 90px;">Status</th>
+                        @endif
                         <th style="width: 130px;" class="text-center">Actions</th>
                     </tr>
                 </thead>

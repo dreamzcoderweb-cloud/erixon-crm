@@ -483,6 +483,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
         `;
         $('#settingsAlertContainer').html(alertHtml);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function showValidationErrors(form, errors) {

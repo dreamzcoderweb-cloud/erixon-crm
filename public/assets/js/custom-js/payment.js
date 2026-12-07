@@ -39,80 +39,101 @@ $(document).ready(function () {
             },
             dataSrc: 'data'
         },
-        columns: [
-            {
-                data: null,
-                render: function (data, type, row, meta) {
-                    return meta.row + 1;
-                }
-            },
-            {
-                data: 'customer.name',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('customer'),
-                defaultContent: 'N/A',
-                render: function (data, type) {
-                    if (type !== 'display') return data || '';
-                    return `<strong>${data}</strong>`;
-                }
-            },
-            {
-                data: null,
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('lead_requirement'),
-                render: function (data, type, row) {
-                    let reqName = (row.lead_requirement && row.lead_requirement.name) ? row.lead_requirement.name : ((row.leadRequirement && row.leadRequirement.name) ? row.leadRequirement.name : ((row.lead_source && row.lead_source.name) ? row.lead_source.name : ((row.leadSource && row.leadSource.name) ? row.leadSource.name : 'N/A')));
-                    if (type !== 'display') return reqName;
-                    return reqName !== 'N/A' ? `<strong>${reqName}</strong>` : '<span class="text-muted">N/A</span>';
-                }
-            },
-            {
-                data: 'amount',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('amount'),
-                render: function (val, type) {
-                    if (type !== 'display') return val;
-                    return '₹' + parseFloat(val).toFixed(2);
-                }
-            },
-            {
-                data: 'tax_percentage',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('tax_percentage'),
-                render: function (val, type) {
-                    if (type !== 'display') return val;
-                    return parseFloat(val) + '%';
-                }
-            },
-            {
-                data: 'tax_amount',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('tax_amount'),
-                render: function (val, type) {
-                    if (type !== 'display') return val;
-                    return '₹' + parseFloat(val).toFixed(2);
-                }
-            },
-            {
-                data: 'total_amount',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('total_amount'),
-                render: function (val, type) {
-                    if (type !== 'display') return val;
-                    return '<strong class="text-success">₹' + parseFloat(val).toFixed(2) + '</strong>';
-                }
-            },
-            { data: 'payment_method', visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('payment_method') },
-            {
-                data: 'payment_date',
-                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('payment_date'),
-                render: function (data, type) {
-                    if (!data) {
-                        return type === 'display'
-                            ? '<span class="text-muted">N/A</span>'
-                            : '';
+        columns: (function () {
+            const cols = [
+                {
+                    data: null,
+                    render: function (data, type, row, meta) {
+                        return meta.row + 1;
                     }
-
-                    if (type !== 'display') return data;
-
-                    return formatDate(data);
                 }
-            },
-            {
+            ];
+
+            const standardRenderers = {
+                customer: {
+                    data: 'customer.name',
+                    defaultContent: 'N/A',
+                    render: function (data, type) {
+                        if (type !== 'display') return data || '';
+                        return `<strong>${data || 'N/A'}</strong>`;
+                    }
+                },
+                lead_requirement: {
+                    data: null,
+                    render: function (data, type, row) {
+                        let reqName = (row.lead_requirement && row.lead_requirement.name) ? row.lead_requirement.name : ((row.leadRequirement && row.leadRequirement.name) ? row.leadRequirement.name : ((row.lead_source && row.lead_source.name) ? row.lead_source.name : ((row.leadSource && row.leadSource.name) ? row.leadSource.name : 'N/A')));
+                        if (type !== 'display') return reqName;
+                        return reqName !== 'N/A' ? `<strong>${reqName}</strong>` : '<span class="text-muted">N/A</span>';
+                    }
+                },
+                amount: {
+                    data: 'amount',
+                    render: function (val, type) {
+                        if (type !== 'display') return val;
+                        return '₹' + parseFloat(val || 0).toFixed(2);
+                    }
+                },
+                tax_percentage: {
+                    data: 'tax_percentage',
+                    render: function (val, type) {
+                        if (type !== 'display') return val;
+                        return parseFloat(val || 0) + '%';
+                    }
+                },
+                tax_amount: {
+                    data: 'tax_amount',
+                    render: function (val, type) {
+                        if (type !== 'display') return val;
+                        return '₹' + parseFloat(val || 0).toFixed(2);
+                    }
+                },
+                total_amount: {
+                    data: 'total_amount',
+                    render: function (val, type) {
+                        if (type !== 'display') return val;
+                        return '<strong class="text-success">₹' + parseFloat(val || 0).toFixed(2) + '</strong>';
+                    }
+                },
+                payment_method: { data: 'payment_method' },
+                payment_date: {
+                    data: 'payment_date',
+                    render: function (data, type) {
+                        if (!data) return type === 'display' ? '<span class="text-muted">N/A</span>' : '';
+                        if (type !== 'display') return data;
+                        return formatDate(data);
+                    }
+                },
+                tax_number: {
+                    data: 'tax_number',
+                    render: function (val) { return val || '-'; }
+                },
+                created_by: {
+                    data: 'creator.name',
+                    defaultContent: '-',
+                    render: function (val) { return val || '-'; }
+                }
+            };
+
+            if (Array.isArray(window.visiblePaymentColumns) && window.visiblePaymentColumns.length > 0) {
+                window.visiblePaymentColumns.forEach(function (col) {
+                    if (col.type === 'standard' && standardRenderers[col.key]) {
+                        cols.push(standardRenderers[col.key]);
+                    } else if (col.type === 'custom') {
+                        cols.push({
+                            data: null,
+                            render: function (data, type, row) {
+                                let val = (row.custom_fields && row.custom_fields[col.key] !== undefined) ? row.custom_fields[col.key] : '-';
+                                if (Array.isArray(val)) val = val.join(', ');
+                                return (val !== null && val !== '') ? val : '-';
+                            }
+                        });
+                    }
+                });
+            } else {
+                ['customer', 'lead_requirement', 'amount', 'tax_percentage', 'tax_amount', 'total_amount', 'payment_method', 'payment_date'].forEach(k => cols.push(standardRenderers[k]));
+            }
+
+            cols.push({
                 data: 'payment_screenshot',
                 render: function (src, type) {
                     if (!src) return '<span class="text-muted">No Proof</span>';
@@ -120,8 +141,8 @@ $(document).ready(function () {
                     let url = APP_URL + '/' + src;
                     return `<button class="btn btn-sm btn-outline-info preview-btn" data-url="${url}"><i class="bx bx-image me-1"></i> View Proof</button>`;
                 }
-            },
-            {
+            });
+            cols.push({
                 data: null,
                 orderable: false,
                 className: 'text-center',
@@ -142,8 +163,9 @@ $(document).ready(function () {
                         </div>
                     `;
                 }
-            }
-        ],
+            });
+            return cols;
+        })(),
         layout: {
             topStart: [
                 'pageLength',

@@ -34,8 +34,35 @@ class ProposalController extends Controller
 
         // Fetch Sales Managers safely (handles missing 'Sales Manager' role gracefully)
         $data['salesManagers'] = User::getSalesManagersForDropdown();
-        $data['visibleColumns'] = \App\Models\LeadSetting::getSettings()->proposal_list_columns;
-        $data['customFields'] = \App\Models\ProposalCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
+        $customFields = \App\Models\ProposalCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
+        $data['customFields'] = $customFields;
+
+        $standardFields = [
+            'proposal_number'  => 'Proposal No',
+            'customer_details' => 'Customer Details',
+            'lead_requirement' => 'Lead Requirement',
+            'product_packages' => 'Product Packages',
+            'sales_manager'    => 'Sales Manager',
+            'status'           => 'Status',
+        ];
+        $allFieldsMap = [];
+        foreach ($standardFields as $k => $lbl) {
+            $allFieldsMap[$k] = ['key' => $k, 'label' => $lbl, 'type' => 'standard'];
+        }
+        foreach ($customFields as $cf) {
+            $allFieldsMap[$cf->field_name] = ['key' => $cf->field_name, 'label' => $cf->field_label, 'type' => 'custom', 'field' => $cf];
+        }
+        $savedColumns = \App\Models\LeadSetting::getSettings()->proposal_list_columns;
+        if (empty($savedColumns) || !is_array($savedColumns)) {
+            $savedColumns = array_keys($allFieldsMap);
+        } else {
+            $savedColumns = array_values(array_filter($savedColumns, fn ($k) => isset($allFieldsMap[$k])));
+        }
+        $visibleColumns = [];
+        foreach ($savedColumns as $k) {
+            $visibleColumns[] = $allFieldsMap[$k];
+        }
+        $data['visibleColumns'] = $visibleColumns;
 
         return view('proposals.view', $data);
     }

@@ -477,6 +477,7 @@
                 </div>
             `;
             $('#settingsAlertContainer').html(html);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             setTimeout(function () {
                 $('#settingsAlertContainer .alert').alert('close');
             }, 6000);

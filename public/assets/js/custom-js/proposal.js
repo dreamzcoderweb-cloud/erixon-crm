@@ -638,95 +638,112 @@ $(document).ready(function () {
             );
         }
     },
-        columns: [
-            {
-                data: null,
-                className: 'text-center',
-                render: function (data, type, row, meta) {
-                    return meta.row + 1;
+        columns: (function () {
+            const cols = [
+                {
+                    data: null,
+                    className: 'text-center',
+                    render: function (data, type, row, meta) {
+                        return meta.row + 1;
+                    }
                 }
-            },
-            {
-                data: 'proposal_number',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('proposal_number'),
-                render: function (data, type, row) {
-                    if (type !== 'display') return data;
-                    const createdDate = row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-                    return `
-                        <strong class="text-primary">${data}</strong>
-                        <div class="text-muted fs-tiny">${createdDate}</div>
-                    `;
-                }
-            },
-            {
-                data: 'customer_name',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('customer_details'),
-                render: function (data, type, row) {
-                    if (type !== 'display') return `${data || ''} ${row.customer_mobile || ''} ${row.customer_email || ''}`;
-                    const custType = (row.customer_type || 'user').toLowerCase();
-                    const typeBadge = `<span class="badge ${custType === 'reseller' ? 'bg-label-warning' : 'bg-label-info'} ms-1 text-capitalize" style="font-size: 10px;">${custType}</span>`;
-                    const emailRow = row.customer_email ? `<div class="text-muted fs-tiny"><i class="bx bx-envelope me-1"></i>${row.customer_email}</div>` : '';
-                    return `
-                        <div class="fw-bold text-dark d-flex align-items-center">${data || '-'} ${typeBadge}</div>
-                        <div class="text-muted small"><i class="bx bx-phone me-1"></i>${row.customer_mobile || '-'}</div>
-                        ${emailRow}
-                    `;
-                }
-            },
-            {
-                data: 'lead_requirement_name',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('lead_requirement'),
-                render: function (data, type) {
-                    if (type !== 'display') return data || 'N/A';
-                    return data ? `<span class="badge bg-label-primary">${data}</span>` : '<span class="text-muted">-</span>';
-                }
-            },
-            {
-                data: 'items',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('product_packages'),
-                render: function (data, type, row) {
-                    function getPkgLabel(i) {
-                        if (i.package !== undefined && i.package !== null && !isNaN(i.package) && Number(i.package) > 0) {
-                            return Number(i.package).toLocaleString('en-IN');
+            ];
+
+            const standardRenderers = {
+                proposal_number: {
+                    data: 'proposal_number',
+                    render: function (data, type, row) {
+                        if (type !== 'display') return data;
+                        const createdDate = row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+                        return `
+                            <strong class="text-primary">${data}</strong>
+                            <div class="text-muted fs-tiny">${createdDate}</div>
+                        `;
+                    }
+                },
+                customer_details: {
+                    data: 'customer_name',
+                    render: function (data, type, row) {
+                        if (type !== 'display') return `${data || ''} ${row.customer_mobile || ''} ${row.customer_email || ''}`;
+                        const custType = (row.customer_type || 'user').toLowerCase();
+                        const typeBadge = `<span class="badge ${custType === 'reseller' ? 'bg-label-warning' : 'bg-label-info'} ms-1 text-capitalize" style="font-size: 10px;">${custType}</span>`;
+                        const emailRow = row.customer_email ? `<div class="text-muted fs-tiny"><i class="bx bx-envelope me-1"></i>${row.customer_email}</div>` : '';
+                        return `
+                            <div class="fw-bold text-dark d-flex align-items-center">${data || '-'} ${typeBadge}</div>
+                            <div class="text-muted small"><i class="bx bx-phone me-1"></i>${row.customer_mobile || '-'}</div>
+                            ${emailRow}
+                        `;
+                    }
+                },
+                lead_requirement: {
+                    data: 'lead_requirement_name',
+                    render: function (data, type) {
+                        if (type !== 'display') return data || 'N/A';
+                        return data ? `<span class="badge bg-label-primary">${data}</span>` : '<span class="text-muted">-</span>';
+                    }
+                },
+                product_packages: {
+                    data: 'items',
+                    render: function (data, type) {
+                        function getPkgLabel(i) {
+                            if (i.package !== undefined && i.package !== null && !isNaN(i.package) && Number(i.package) > 0) {
+                                return Number(i.package).toLocaleString('en-IN');
+                            }
+                            return i.product_package || '-';
                         }
-                        return i.product_package || '-';
+                        if (!data || data.length === 0) return type !== 'display' ? '' : '<span class="text-muted">-</span>';
+                        if (type !== 'display') return data.map(i => getPkgLabel(i)).join(', ');
+                        const count = data.length;
+                        const firstName = getPkgLabel(data[0]);
+                        return `
+                            <div class="fw-semibold text-dark text-truncate" style="max-width: 220px;" title="${firstName}">
+                                ${firstName}
+                            </div>
+                            ${count > 1 ? `<span class="badge bg-label-info fs-tiny mt-1">+${count - 1} more packages</span>` : ''}
+                        `;
                     }
-                    if (!data || data.length === 0) return type !== 'display' ? '' : '<span class="text-muted">-</span>';
-                    if (type !== 'display') {
-                        return data.map(i => getPkgLabel(i)).join(', ');
+                },
+                sales_manager: {
+                    data: 'sales_manager_name',
+                    render: function (data, type, row) {
+                        if (type !== 'display') return `${data || 'Unassigned'} ${row.sales_manager_mobile || ''}`;
+                        return `
+                            <div class="fw-semibold">${data || '<span class="text-muted">Unassigned</span>'}</div>
+                            ${row.sales_manager_mobile ? `<div class="text-muted small"><i class="bx bx-mobile me-1"></i>${row.sales_manager_mobile}</div>` : ''}
+                        `;
                     }
-                    const count = data.length;
-                    const firstName = getPkgLabel(data[0]);
-                    return `
-                        <div class="fw-semibold text-dark text-truncate" style="max-width: 220px;" title="${firstName}">
-                            ${firstName}
-                        </div>
-                        ${count > 1 ? `<span class="badge bg-label-info fs-tiny mt-1">+${count - 1} more packages</span>` : ''}
-                    `;
+                },
+                status: {
+                    data: 'status',
+                    className: 'text-center',
+                    render: function (data, type) {
+                        const st = data || 'Active';
+                        if (type !== 'display') return st;
+                        return `<span class="badge bg-label-success">${st}</span>`;
+                    }
                 }
-            },
-            {
-                data: 'sales_manager_name',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('sales_manager'),
-                render: function (data, type, row) {
-                    if (type !== 'display') return `${data || 'Unassigned'} ${row.sales_manager_mobile || ''}`;
-                    return `
-                        <div class="fw-semibold">${data || '<span class="text-muted">Unassigned</span>'}</div>
-                        ${row.sales_manager_mobile ? `<div class="text-muted small"><i class="bx bx-mobile me-1"></i>${row.sales_manager_mobile}</div>` : ''}
-                    `;
-                }
-            },
-            {
-                data: 'status',
-                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('status'),
-                className: 'text-center',
-                render: function (data, type) {
-                    const st = data || 'Active';
-                    if (type !== 'display') return st;
-                    return `<span class="badge bg-label-success">${st}</span>`;
-                }
-            },
-            {
+            };
+
+            if (Array.isArray(window.visibleProposalColumns) && window.visibleProposalColumns.length > 0) {
+                window.visibleProposalColumns.forEach(function (col) {
+                    if (col.type === 'standard' && standardRenderers[col.key]) {
+                        cols.push(standardRenderers[col.key]);
+                    } else if (col.type === 'custom') {
+                        cols.push({
+                            data: null,
+                            render: function (data, type, row) {
+                                let val = (row.custom_fields && row.custom_fields[col.key] !== undefined) ? row.custom_fields[col.key] : '-';
+                                if (Array.isArray(val)) val = val.join(', ');
+                                return (val !== null && val !== '') ? val : '-';
+                            }
+                        });
+                    }
+                });
+            } else {
+                Object.keys(standardRenderers).forEach(k => cols.push(standardRenderers[k]));
+            }
+
+            cols.push({
                 data: null,
                 orderable: false,
                 searchable: false,
@@ -749,8 +766,9 @@ $(document).ready(function () {
                         </div>
                     `;
                 }
-            }
-        ],
+            });
+            return cols;
+        })(),
         layout: {
             topStart: [
                 'pageLength',
