@@ -425,45 +425,45 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 
     // Proposal & Payment Settings + Shared Static Fields Config
     Route::get('settings/proposal', [\App\Http\Controllers\ProposalSettingController::class, 'index'])
-        ->middleware('permission:general-settings.view')
+        ->middleware('permission:proposal-settings.view')
         ->name('settings.proposal');
     Route::post('settings/proposal/save-columns', [\App\Http\Controllers\ProposalSettingController::class, 'saveColumns'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:proposal-settings.edit')
         ->name('settings.proposal.save_columns');
     Route::post('settings/proposal/custom-fields/store', [\App\Http\Controllers\ProposalSettingController::class, 'storeCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:proposal-settings.edit')
         ->name('settings.proposal.custom_fields.store');
     Route::get('settings/proposal/custom-fields/edit/{id}', [\App\Http\Controllers\ProposalSettingController::class, 'editCustomField'])
-        ->middleware('permission:general-settings.view')
+        ->middleware('permission:proposal-settings.view')
         ->name('settings.proposal.custom_fields.edit');
     Route::post('settings/proposal/custom-fields/update/{id}', [\App\Http\Controllers\ProposalSettingController::class, 'updateCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:proposal-settings.edit')
         ->name('settings.proposal.custom_fields.update');
     Route::delete('settings/proposal/custom-fields/destroy/{id}', [\App\Http\Controllers\ProposalSettingController::class, 'destroyCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:proposal-settings.edit')
         ->name('settings.proposal.custom_fields.destroy');
 
     Route::get('settings/payment', [\App\Http\Controllers\PaymentSettingController::class, 'index'])
-        ->middleware('permission:general-settings.view')
+        ->middleware('permission:payment-settings.view')
         ->name('settings.payment');
     Route::post('settings/payment/save-columns', [\App\Http\Controllers\PaymentSettingController::class, 'saveColumns'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:payment-settings.edit')
         ->name('settings.payment.save_columns');
     Route::post('settings/payment/custom-fields/store', [\App\Http\Controllers\PaymentSettingController::class, 'storeCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:payment-settings.edit')
         ->name('settings.payment.custom_fields.store');
     Route::get('settings/payment/custom-fields/edit/{id}', [\App\Http\Controllers\PaymentSettingController::class, 'editCustomField'])
-        ->middleware('permission:general-settings.view')
+        ->middleware('permission:payment-settings.view')
         ->name('settings.payment.custom_fields.edit');
     Route::post('settings/payment/custom-fields/update/{id}', [\App\Http\Controllers\PaymentSettingController::class, 'updateCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:payment-settings.edit')
         ->name('settings.payment.custom_fields.update');
     Route::delete('settings/payment/custom-fields/destroy/{id}', [\App\Http\Controllers\PaymentSettingController::class, 'destroyCustomField'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:payment-settings.edit')
         ->name('settings.payment.custom_fields.destroy');
 
     Route::post('settings/static-fields/save', [\App\Http\Controllers\ProposalSettingController::class, 'saveStaticFields'])
-        ->middleware('permission:general-settings.edit')
+        ->middleware('permission:general-settings.edit|lead-settings.edit|customer-settings.edit|followup-settings.edit|credit-request-settings.edit|demo-process-settings.edit|proposal-settings.edit|payment-settings.edit')
         ->name('settings.static_fields.save');
 
     // Demo Process Settings routes

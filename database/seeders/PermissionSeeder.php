@@ -98,6 +98,10 @@ class PermissionSeeder extends Seeder
             'credit-request-settings.edit',
             'demo-process-settings.view',
             'demo-process-settings.edit',
+            'proposal-settings.view',
+            'proposal-settings.edit',
+            'payment-settings.view',
+            'payment-settings.edit',
 
             'lead-documents.view',
             'lead-documents.create',

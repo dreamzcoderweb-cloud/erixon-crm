@@ -71,16 +71,20 @@
                         </a>
                     </li>
                 @endcan
-                <li class="nav-item">
-                    <a class="nav-link" href="{{ route('admin.settings.proposal') }}">
-                        <i class="bx bx-file me-1"></i> Proposal Setting
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link active" href="{{ route('admin.settings.payment') }}">
-                        <i class="bx bx-rupee me-1"></i> Payment Setting
-                    </a>
-                </li>
+                @can('proposal-settings.view')
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ route('admin.settings.proposal') }}">
+                            <i class="bx bx-file me-1"></i> Proposal Setting
+                        </a>
+                    </li>
+                @endcan
+                @can('payment-settings.view')
+                    <li class="nav-item">
+                        <a class="nav-link active" href="{{ route('admin.settings.payment') }}">
+                            <i class="bx bx-rupee me-1"></i> Payment Setting
+                        </a>
+                    </li>
+                @endcan
             </ul>
         </div>
     </div>
