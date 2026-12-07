@@ -568,5 +568,6 @@
         window.customDemoProcessFields = @json($customFields ?? []);
         window.visibleDemoProcessColumns = @json($visibleColumns ?? []);
     </script>
+    @include('layouts.partials.module_static_fields_js', ['module' => 'demo_process'])
 @endsection
 

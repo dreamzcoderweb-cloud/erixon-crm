@@ -300,7 +300,7 @@ class LeadController extends Controller
             'custom_fields'       => ['nullable', 'array'],
         ];
 
-        $rules = array_merge($baseRules, $customRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('lead', array_merge($baseRules, $customRules));
         $validated = $request->validate($rules, [], $customAttributes);
 
         $validated['custom_fields'] = $this->processCustomFieldsPayload($validated['custom_fields'] ?? []);
@@ -522,7 +522,7 @@ class LeadController extends Controller
             'custom_fields'       => ['nullable', 'array'],
         ];
 
-        $rules = array_merge($baseRules, $customRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('lead', array_merge($baseRules, $customRules));
         $validated = $request->validate($rules, [], $customAttributes);
 
         $validated['custom_fields'] = $this->processCustomFieldsPayload($validated['custom_fields'] ?? []);

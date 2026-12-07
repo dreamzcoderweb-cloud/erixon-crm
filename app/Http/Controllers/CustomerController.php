@@ -298,7 +298,7 @@ class CustomerController extends Controller
             'status'              => ['required', 'in:0,1'],
         ];
 
-        $rules = array_merge($baseRules, $customRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('customer', array_merge($baseRules, $customRules));
         $validated = $request->validate($rules, [], $customAttributes);
 
         $currentUser = Auth::user();
@@ -747,7 +747,7 @@ class CustomerController extends Controller
             'status'              => ['required', 'in:0,1'],
         ];
 
-        $rules = array_merge($baseRules, $customRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('customer', array_merge($baseRules, $customRules));
         $validated = $request->validate($rules, [], $customAttributes);
 
         // Process multiple branches

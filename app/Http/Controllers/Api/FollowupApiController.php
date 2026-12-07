@@ -108,6 +108,7 @@ class FollowupApiController extends Controller
                 ],
                 'forward_to_staff' => $staffOptions,
                 'custom_fields' => $customFields,
+                'static_fields' => \App\Models\LeadSetting::getModuleFieldConfig('followup'),
                 'defaults' => [
                     'lead_id' => null,
                     'customer_id' => null,
@@ -388,6 +389,7 @@ class FollowupApiController extends Controller
             'duration.required' => 'Duration is required when Follow-up Type is Call.',
         ];
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('followup', $rules);
         $validator = Validator::make($payload, $rules, $messages, $attributes);
 
         if ($validator->fails()) {
@@ -737,6 +739,7 @@ class FollowupApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('followup', $rules);
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {

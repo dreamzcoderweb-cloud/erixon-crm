@@ -95,6 +95,7 @@ class StaffController extends Controller
         $primaryTeamId   = !empty($teamIds) ? $teamIds[0] : null;
 
         $user = new User();
+        $oldBranchId = $user->branch_id;
         $user->name = $validated['name'];
         $user->email = $validated['email'];
         $user->branch_id = $primaryBranchId;
@@ -142,6 +143,11 @@ class StaffController extends Controller
             $user->teams()->sync($teamSync);
         } else {
             $user->teams()->detach();
+        }
+
+        // Sync branch_id across related tables when staff's branch changes
+        if ($oldBranchId !== $primaryBranchId || !empty($branchIds)) {
+            $this->syncStaffBranchAcrossTables($user, $primaryBranchId, $branchIds);
         }
 
         $role = Role::find($validated['role_id']);
@@ -249,6 +255,7 @@ class StaffController extends Controller
         $primaryBranchId = !empty($branchIds) ? $branchIds[0] : null;
         $primaryTeamId   = !empty($teamIds) ? $teamIds[0] : null;
 
+        $oldBranchId = $user->branch_id;
         $user->name = $validated['name'];
         $user->email = $validated['email'];
         $user->branch_id = $primaryBranchId;
@@ -301,6 +308,11 @@ class StaffController extends Controller
             $user->teams()->detach();
         }
 
+        // Sync branch_id across related tables when staff's branch changes
+        if ($oldBranchId !== $primaryBranchId || !empty($branchIds)) {
+            $this->syncStaffBranchAcrossTables($user, $primaryBranchId, $branchIds);
+        }
+
         $role = Role::find($validated['role_id']);
         if ($role) {
             $user->syncRoles([$role]);
@@ -314,6 +326,68 @@ class StaffController extends Controller
 
         session()->flash('success', 'Staff updated successfully');
         return redirect('admin/staff');
+    }
+
+    /**
+     * Propagate staff branch_id updates to related CRM tables.
+     */
+    private function syncStaffBranchAcrossTables(User $user, ?int $primaryBranchId, array $branchIds): void
+    {
+        if (empty($primaryBranchId)) {
+            return;
+        }
+
+        $staffId = $user->id;
+        $branchSync = [];
+        foreach (array_values(array_unique(array_filter($branchIds))) as $idx => $bId) {
+            $branchSync[(int) $bId] = ['is_primary' => ($idx === 0)];
+        }
+        if (empty($branchSync) && !empty($primaryBranchId)) {
+            $branchSync[(int) $primaryBranchId] = ['is_primary' => true];
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('customers', 'branch_id')) {
+            $customers = \App\Models\Customer::where(function ($q) use ($staffId) {
+                $q->where('owner_by', $staffId)
+                  ->orWhere('created_by', $staffId)
+                  ->orWhere('assign_by', $staffId);
+            })->get();
+
+            foreach ($customers as $cust) {
+                $cust->branch_id = $primaryBranchId;
+                $cust->saveQuietly();
+                if (!empty($branchSync)) {
+                    $cust->branches()->sync($branchSync);
+                }
+            }
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('leads', 'branch_id')) {
+            $leads = \App\Models\Lead::where(function ($q) use ($staffId) {
+                $q->where('assigned_to', $staffId)
+                  ->orWhere('created_by', $staffId);
+            })->get();
+
+            foreach ($leads as $lead) {
+                $lead->branch_id = $primaryBranchId;
+                $lead->saveQuietly();
+                if (!empty($branchSync)) {
+                    $lead->branches()->sync($branchSync);
+                }
+            }
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('followups', 'branch_id')) {
+            \App\Models\Followup::where(function ($q) use ($staffId) {
+                $q->where('created_by', $staffId)
+                  ->orWhere('forward_to', $staffId);
+            })->update(['branch_id' => $primaryBranchId]);
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('call_logs', 'branch_id')) {
+            \App\Models\CallLog::where('user_id', $staffId)
+                ->update(['branch_id' => $primaryBranchId]);
+        }
     }
 
     public function delete(Request $request, $id)

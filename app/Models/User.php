@@ -402,18 +402,33 @@ class User extends Authenticatable
 
     /**
      * Check if user is eligible to log out.
-     * Call requirement has been replaced to attendance check-out; logout is now unrestricted.
+     * Staff must complete at least 50 answered calls today; Super Admin is exempt.
      */
     public function canLogout(): array
     {
         $completed = $this->getTodayAnsweredCallsCount();
 
+        if ($this->isSuperAdmin()) {
+            return [
+                'allowed'   => true,
+                'completed' => $completed,
+                'required'  => 0,
+                'remaining' => 0,
+                'message'   => 'Super Admin is exempt from call requirements.',
+            ];
+        }
+
+        $required = 50;
+        $remaining = max(0, $required - $completed);
+
         return [
-            'allowed'   => true,
+            'allowed'   => $completed >= $required,
             'completed' => $completed,
-            'required'  => 0,
-            'remaining' => 0,
-            'message'   => 'Logout allowed.',
+            'required'  => $required,
+            'remaining' => $remaining,
+            'message'   => $completed >= $required
+                ? 'Logout allowed.'
+                : "You must complete at least {$required} answered calls today before logging out (Completed: {$completed}/{$required}, Remaining: {$remaining}).",
         ];
     }
 

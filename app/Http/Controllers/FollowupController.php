@@ -268,7 +268,7 @@ class FollowupController extends Controller
         }
 
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
-        $rules = array_merge($rules, $cfRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('followup', array_merge($rules, $cfRules));
 
         $validated = $request->validate($rules, [
             'duration.required' => 'Duration is required when Follow-up Type is Call.'
@@ -366,7 +366,7 @@ class FollowupController extends Controller
         }
 
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
-        $rules = array_merge($rules, $cfRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('followup', array_merge($rules, $cfRules));
 
         $validated = $request->validate($rules, [
             'duration.required' => 'Duration is required when Follow-up Type is Call.'

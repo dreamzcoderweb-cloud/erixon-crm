@@ -48,6 +48,7 @@ $(document).ready(function () {
             },
             {
                 data: 'customer.name',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('customer'),
                 defaultContent: 'N/A',
                 render: function (data, type) {
                     if (type !== 'display') return data || '';
@@ -56,6 +57,7 @@ $(document).ready(function () {
             },
             {
                 data: null,
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('lead_requirement'),
                 render: function (data, type, row) {
                     let reqName = (row.lead_requirement && row.lead_requirement.name) ? row.lead_requirement.name : ((row.leadRequirement && row.leadRequirement.name) ? row.leadRequirement.name : ((row.lead_source && row.lead_source.name) ? row.lead_source.name : ((row.leadSource && row.leadSource.name) ? row.leadSource.name : 'N/A')));
                     if (type !== 'display') return reqName;
@@ -64,6 +66,7 @@ $(document).ready(function () {
             },
             {
                 data: 'amount',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('amount'),
                 render: function (val, type) {
                     if (type !== 'display') return val;
                     return '₹' + parseFloat(val).toFixed(2);
@@ -71,6 +74,7 @@ $(document).ready(function () {
             },
             {
                 data: 'tax_percentage',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('tax_percentage'),
                 render: function (val, type) {
                     if (type !== 'display') return val;
                     return parseFloat(val) + '%';
@@ -78,6 +82,7 @@ $(document).ready(function () {
             },
             {
                 data: 'tax_amount',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('tax_amount'),
                 render: function (val, type) {
                     if (type !== 'display') return val;
                     return '₹' + parseFloat(val).toFixed(2);
@@ -85,14 +90,16 @@ $(document).ready(function () {
             },
             {
                 data: 'total_amount',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('total_amount'),
                 render: function (val, type) {
                     if (type !== 'display') return val;
                     return '<strong class="text-success">₹' + parseFloat(val).toFixed(2) + '</strong>';
                 }
             },
-            { data: 'payment_method' },
+            { data: 'payment_method', visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('payment_method') },
             {
                 data: 'payment_date',
+                visible: !Array.isArray(window.visiblePaymentColumns) || window.visiblePaymentColumns.includes('payment_date'),
                 render: function (data, type) {
                     if (!data) {
                         return type === 'display'
@@ -306,6 +313,19 @@ $(document).ready(function () {
                         $('#edit_payment_date').val(pDate);
                     }
                     $('#edit_tax_number').val(payment.tax_number || '');
+                    $('#editPaymentForm .cf-input').each(function () {
+                        const $el = $(this);
+                        const k = $el.data('cf-name');
+                        const cf = (payment.custom_fields && typeof payment.custom_fields === 'object') ? payment.custom_fields : {};
+                        if ($el.is(':checkbox')) {
+                            const arr = Array.isArray(cf[k]) ? cf[k] : (cf[k] ? [cf[k]] : []);
+                            $el.prop('checked', arr.includes($el.val()));
+                        } else if ($el.is(':radio')) {
+                            $el.prop('checked', cf[k] == $el.val());
+                        } else {
+                            $el.val(cf[k] ?? '');
+                        }
+                    });
 
                     $('#editPaymentModal').modal('show');
                 }

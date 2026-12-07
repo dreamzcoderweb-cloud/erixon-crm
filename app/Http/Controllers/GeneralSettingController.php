@@ -19,7 +19,8 @@ class GeneralSettingController extends Controller
         $setting = GeneralSetting::getSettings();
 
         $validated = $request->validate([
-            'company_name'  => ['required', 'string', 'max:100'],
+            'company_name'          => ['required', 'string', 'max:100'],
+            'proposal_company_name' => ['nullable', 'string', 'max:150'],
             'logo'          => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,svg', 'max:2048'],
             'proposal_logo' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,svg', 'max:2048'],
             'favicon'       => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,svg,ico,cur', 'max:2048'],
@@ -29,6 +30,7 @@ class GeneralSettingController extends Controller
         ]);
 
         $setting->company_name = $validated['company_name'];
+        $setting->proposal_company_name = $validated['proposal_company_name'] ?? null;
         $setting->whatsapp_no = $validated['whatsapp_no'] ?? null;
         $setting->theme_color = strtolower($validated['theme_color']);
         $setting->salary = ($request->has('salary') && in_array($request->input('salary'), [1, '1', true, 'true', 'on'], true)) ? 1 : 0;

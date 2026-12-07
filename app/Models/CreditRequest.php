@@ -93,4 +93,11 @@ class CreditRequest extends Model
 
         return $query->where('requested_by', $userId);
     }
+
+    protected static function booted(): void
+    {
+        static::saved(function (CreditRequest $cr) {
+            PendingWork::syncForCreditRequest($cr);
+        });
+    }
 }

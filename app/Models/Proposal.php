@@ -29,6 +29,7 @@ class Proposal extends Model
         'sales_manager_name',
         'sales_manager_mobile',
         'notes',
+        'custom_fields',
         'subtotal',
         'total_tax',
         'total_amount',
@@ -47,6 +48,7 @@ class Proposal extends Model
     }
 
     protected $casts = [
+        'custom_fields' => 'array',
         'subtotal'     => 'decimal:2',
         'total_tax'    => 'decimal:2',
         'total_amount' => 'decimal:2',

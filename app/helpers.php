@@ -31,6 +31,28 @@ if (!function_exists('company_name')) {
     }
 }
 
+if (!function_exists('proposal_company_name')) {
+    function proposal_company_name($default = 'Erixon CRM')
+    {
+        $propName = general_setting('proposal_company_name');
+        return !empty($propName) ? $propName : company_name($default);
+    }
+}
+
+if (!function_exists('module_field_visible')) {
+    function module_field_visible(string $module, string $field): bool
+    {
+        return \App\Models\LeadSetting::isFieldVisible($module, $field);
+    }
+}
+
+if (!function_exists('module_field_required')) {
+    function module_field_required(string $module, string $field): bool
+    {
+        return \App\Models\LeadSetting::isFieldRequired($module, $field);
+    }
+}
+
 if (!function_exists('company_logo')) {
     function company_logo($default = null)
     {

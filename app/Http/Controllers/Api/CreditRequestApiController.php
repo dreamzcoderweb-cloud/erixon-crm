@@ -130,6 +130,7 @@ class CreditRequestApiController extends Controller
                 'lead_sources'      => $leadSources,
                 'lead_requirements' => $leadRequirements,
                 'custom_fields'     => $customFields,
+                'static_fields'     => \App\Models\LeadSetting::getModuleFieldConfig('credit_request'),
                 'status_options'    => [
                     'Pending Accountant / HR Approval',
                     'Forwarded to Product Manager',
@@ -138,7 +139,6 @@ class CreditRequestApiController extends Controller
                 ],
                 'type_options'      => [
                     ['value' => 0, 'label' => 'Direct Credit'],
-                    ['value' => 1, 'label' => 'Estimate Credit'],
                 ],
                 'visible_columns'   => $visibleColumns,
                 'permissions'       => $permissions,
@@ -425,6 +425,7 @@ class CreditRequestApiController extends Controller
         $customFieldsData = $this->extractCustomFieldsPayload($request, $customer);
         $payload['custom_fields'] = $customFieldsData;
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('credit_request', $rules);
         $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames(array_merge([
             'customer_id'   => 'Customer',
@@ -447,11 +448,32 @@ class CreditRequestApiController extends Controller
             ], 404);
         }
 
-        // Normalize is_estimate flag
-        $isEstimate = false;
-        if (isset($validated['is_estimate'])) {
-            $isEstimate = in_array(strtolower((string) $validated['is_estimate']), ['1', 'true', 'yes'], true);
+        // Block Credit Request if any mandatory Customer Additional Field is empty on this customer
+        $requiredCustomerFields = \App\Models\CustomerCustomField::where('status', 1)
+            ->where('is_required', 'Yes')
+            ->get();
+        if ($requiredCustomerFields->isNotEmpty()) {
+            $custCf = is_array($customer->custom_fields) ? $customer->custom_fields : [];
+            $missingLabels = [];
+            foreach ($requiredCustomerFields as $rf) {
+                $val = $custCf[$rf->field_name] ?? null;
+                if ($val === null || (is_string($val) && trim($val) === '') || (is_array($val) && empty($val))) {
+                    $missingLabels[] = $rf->field_label;
+                }
+            }
+            if (!empty($missingLabels)) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'Cannot create Credit Request. Mandatory customer field(s) missing: ' . implode(', ', $missingLabels) . '. Please update Customer details first.',
+                    'errors'  => [
+                        'customer_id' => ['Mandatory customer field(s) missing: ' . implode(', ', $missingLabels)],
+                    ],
+                ], 422);
+            }
         }
+
+        // Estimate Credit removed: always store as Direct Credit (false)
+        $isEstimate = false;
 
         try {
             $creditRequest = CreditRequest::create([
@@ -666,6 +688,7 @@ class CreditRequestApiController extends Controller
         $customFieldsData = $this->extractCustomFieldsPayload($request, $customer, $creditRequest->custom_fields ?? []);
         $payload['custom_fields'] = $customFieldsData;
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('credit_request', $rules);
         $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames(array_merge([
             'customer_id'   => 'Customer',

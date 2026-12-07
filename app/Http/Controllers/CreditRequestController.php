@@ -200,11 +200,36 @@ class CreditRequestController extends Controller
         ];
 
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
-        $rules = array_merge($rules, $cfRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('credit_request', array_merge($rules, $cfRules));
 
         $validated = $request->validate($rules, [], $cfAttributes);
 
         $customer = Customer::find($validated['customer_id']);
+
+        // Block Credit Request if any mandatory Customer Additional Field is empty on this customer
+        $requiredCustomerFields = \App\Models\CustomerCustomField::where('status', 1)
+            ->where('is_required', 'Yes')
+            ->get();
+        if ($customer && $requiredCustomerFields->isNotEmpty()) {
+            $custCf = is_array($customer->custom_fields) ? $customer->custom_fields : [];
+            $missingLabels = [];
+            foreach ($requiredCustomerFields as $rf) {
+                $val = $custCf[$rf->field_name] ?? null;
+                if ($val === null || (is_string($val) && trim($val) === '') || (is_array($val) && empty($val))) {
+                    $missingLabels[] = $rf->field_label;
+                }
+            }
+            if (!empty($missingLabels)) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'Cannot create Credit Request. Mandatory customer field(s) missing: ' . implode(', ', $missingLabels) . '. Please update Customer details first.',
+                    'errors'  => [
+                        'customer_id' => ['Mandatory customer field(s) missing: ' . implode(', ', $missingLabels)],
+                    ],
+                ], 422);
+            }
+        }
+
         $customFieldsData = $this->processCustomFieldsPayload($request->input('custom_fields', []));
 
         $creditRequest = CreditRequest::create([
@@ -307,11 +332,36 @@ class CreditRequestController extends Controller
         ];
 
         [$cfRules, $cfAttributes] = $this->getCustomFieldsRules();
-        $rules = array_merge($rules, $cfRules);
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('credit_request', array_merge($rules, $cfRules));
 
         $validated = $request->validate($rules, [], $cfAttributes);
 
         $customer = Customer::find($validated['customer_id']);
+
+        // Block Credit Request if any mandatory Customer Additional Field is empty on this customer
+        $requiredCustomerFields = \App\Models\CustomerCustomField::where('status', 1)
+            ->where('is_required', 'Yes')
+            ->get();
+        if ($customer && $requiredCustomerFields->isNotEmpty()) {
+            $custCf = is_array($customer->custom_fields) ? $customer->custom_fields : [];
+            $missingLabels = [];
+            foreach ($requiredCustomerFields as $rf) {
+                $val = $custCf[$rf->field_name] ?? null;
+                if ($val === null || (is_string($val) && trim($val) === '') || (is_array($val) && empty($val))) {
+                    $missingLabels[] = $rf->field_label;
+                }
+            }
+            if (!empty($missingLabels)) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'Cannot create Credit Request. Mandatory customer field(s) missing: ' . implode(', ', $missingLabels) . '. Please update Customer details first.',
+                    'errors'  => [
+                        'customer_id' => ['Mandatory customer field(s) missing: ' . implode(', ', $missingLabels)],
+                    ],
+                ], 422);
+            }
+        }
+
         $customFieldsData = $this->processCustomFieldsPayload($request->input('custom_fields', []));
 
         $creditRequest->update([

@@ -48,6 +48,22 @@ class AuthController extends Controller
     {
         $user = Auth::user();
         if ($user) {
+            $logoutCheck = $user->canLogout();
+            if (!$logoutCheck['allowed']) {
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json([
+                        'status'          => false,
+                        'message'         => $logoutCheck['message'],
+                        'completed_calls' => $logoutCheck['completed'],
+                        'required_calls'  => $logoutCheck['required'],
+                        'remaining_calls' => $logoutCheck['remaining'],
+                    ], 422);
+                }
+
+                session()->flash('error', $logoutCheck['message']);
+                return redirect()->back();
+            }
+
             AuditLogger::log(
                 event: 'logout',
                 module: 'Authentication',

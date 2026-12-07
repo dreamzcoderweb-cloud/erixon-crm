@@ -69,6 +69,16 @@
                             </a>
                         </li>
                     @endcan
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ route('admin.settings.proposal') }}">
+                            <i class="bx bx-file me-1"></i> Proposal Setting
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ route('admin.settings.payment') }}">
+                            <i class="bx bx-rupee me-1"></i> Payment Setting
+                        </a>
+                    </li>
                 </ul>
             </div>
         </div>
@@ -142,13 +152,24 @@
 
                     <div class="row g-3">
                         <!-- Company Name -->
-                        <div class="col-md-12 mb-3">
+                        <div class="col-md-6 mb-3">
                             <label for="company_name" class="form-label fw-semibold">Company Name <span
                                     class="text-danger">*</span></label>
                             <input type="text" class="form-control @error('company_name') is-invalid @enderror"
                                 id="company_name" name="company_name"
                                 value="{{ old('company_name', $setting->company_name) }}" placeholder="e.g." required />
                             @error('company_name')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <!-- Proposal Company Name -->
+                        <div class="col-md-6 mb-3">
+                            <label for="proposal_company_name" class="form-label fw-semibold">Proposal Company Name</label>
+                            <input type="text" class="form-control @error('proposal_company_name') is-invalid @enderror"
+                                id="proposal_company_name" name="proposal_company_name"
+                                value="{{ old('proposal_company_name', $setting->proposal_company_name) }}" placeholder="Used on Proposal Print & PDF" />
+                            @error('proposal_company_name')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>

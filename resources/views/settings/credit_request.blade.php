@@ -71,6 +71,16 @@
                         </a>
                     </li>
                 @endcan
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ route('admin.settings.proposal') }}">
+                        <i class="bx bx-file me-1"></i> Proposal Setting
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ route('admin.settings.payment') }}">
+                        <i class="bx bx-rupee me-1"></i> Payment Setting
+                    </a>
+                </li>
             </ul>
         </div>
     </div>
@@ -88,6 +98,9 @@
                         <button class="nav-link text-start py-2 px-3 fw-medium" id="v-pills-site-customization-tab" data-bs-toggle="pill" data-bs-target="#v-pills-site-customization" type="button" role="tab">
                             <i class="bx bx-customize me-2"></i> Credit Request List Customization
                         </button>
+                        <button class="nav-link text-start py-2 px-3 fw-medium" id="v-pills-static-fields-tab" data-bs-toggle="pill" data-bs-target="#v-pills-static-fields" type="button" role="tab">
+                            <i class="bx bx-sliders me-2"></i> Create &amp; Edit Static Fields
+                        </button>
                     </div>
                 </div>
             </div>
@@ -96,6 +109,11 @@
         <!-- Right Content Panels -->
         <div class="col-md-9">
             <div class="tab-content p-0 bg-transparent shadow-none border-0" id="v-pills-tabContent">
+
+                <!-- Static Fields Tab -->
+                <div class="tab-pane fade" id="v-pills-static-fields" role="tabpanel">
+                    @include('settings.partials.static_fields_card', ['module' => 'credit_request'])
+                </div>
 
                 <!-- 1. Additional Credit Request Fields Tab -->
                 <div class="tab-pane fade show active" id="v-pills-additional-fields" role="tabpanel">

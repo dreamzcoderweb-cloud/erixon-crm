@@ -34,6 +34,8 @@ class ProposalController extends Controller
 
         // Fetch Sales Managers safely (handles missing 'Sales Manager' role gracefully)
         $data['salesManagers'] = User::getSalesManagersForDropdown();
+        $data['visibleColumns'] = \App\Models\LeadSetting::getSettings()->proposal_list_columns;
+        $data['customFields'] = \App\Models\ProposalCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
 
         return view('proposals.view', $data);
     }
@@ -135,7 +137,7 @@ class ProposalController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('proposal', [
             'customer_name'          => ['required', 'string', 'max:255'],
             'customer_type'          => ['nullable', 'string', 'max:50'],
             'customer_mobile'        => ['required', 'string', 'max:20'],
@@ -158,7 +160,12 @@ class ProposalController extends Controller
             'items.*.tax_percentage' => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_amount'     => ['nullable', 'numeric', 'min:0'],
             'items.*.amount'         => ['nullable', 'numeric', 'min:0'],
+            'custom_fields'          => ['nullable', 'array'],
         ]);
+        foreach (\App\Models\ProposalCustomField::where('status', 1)->where('is_required', 'Yes')->get() as $cf) {
+            $rules["custom_fields.{$cf->field_name}"] = ['required'];
+        }
+        $validated = $request->validate($rules);
 
         DB::beginTransaction();
         try {
@@ -221,6 +228,7 @@ class ProposalController extends Controller
                 'sales_manager_name'     => $salesManagerName,
                 'sales_manager_mobile'   => $salesManagerMobile,
                 'notes'                  => $validated['notes'] ?? null,
+                'custom_fields'          => $request->input('custom_fields', []),
                 'subtotal'               => $computed['subtotal'],
                 'total_tax'              => $computed['total_tax'],
                 'total_amount'           => $computed['total_amount'],
@@ -334,7 +342,7 @@ class ProposalController extends Controller
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
 
-        $validated = $request->validate([
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('proposal', [
             'customer_name'          => ['required', 'string', 'max:255'],
             'customer_type'          => ['nullable', 'string', 'max:50'],
             'customer_mobile'        => ['required', 'string', 'max:20'],
@@ -358,7 +366,12 @@ class ProposalController extends Controller
             'items.*.tax_percentage' => ['nullable', 'numeric', 'min:0'],
             'items.*.tax_amount'     => ['nullable', 'numeric', 'min:0'],
             'items.*.amount'         => ['nullable', 'numeric', 'min:0'],
+            'custom_fields'          => ['nullable', 'array'],
         ]);
+        foreach (\App\Models\ProposalCustomField::where('status', 1)->where('is_required', 'Yes')->get() as $cf) {
+            $rules["custom_fields.{$cf->field_name}"] = ['required'];
+        }
+        $validated = $request->validate($rules);
 
         DB::beginTransaction();
         try {
@@ -416,6 +429,7 @@ class ProposalController extends Controller
                 'sales_manager_name'     => $salesManagerName,
                 'sales_manager_mobile'   => $salesManagerMobile,
                 'notes'                  => $validated['notes'] ?? null,
+                'custom_fields'          => $request->input('custom_fields', []),
                 'status'                 => $validated['status'] ?? $proposal->status,
                 'subtotal'               => $computed['subtotal'],
                 'total_tax'              => $computed['total_tax'],

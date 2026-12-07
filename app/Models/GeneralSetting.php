@@ -11,6 +11,7 @@ class GeneralSetting extends Model
 
     protected $fillable = [
         'company_name',
+        'proposal_company_name',
         'logo',
         'proposal_logo',
         'favicon',

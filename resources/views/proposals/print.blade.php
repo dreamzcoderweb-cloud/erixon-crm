@@ -73,7 +73,7 @@
                     @else
                         <i class="bx bx-file text-primary fs-1 me-2"></i>
                     @endif
-                    <h3 class="mb-0 fw-bold text-dark">{{ company_name() ?: 'ERIXON CRM' }}</h3>
+                    <h3 class="mb-0 fw-bold text-dark">{{ proposal_company_name() ?: 'ERIXON CRM' }}</h3>
                 </div>
                 <div class="text-muted small">
                     Professional Solutions & Business Proposals

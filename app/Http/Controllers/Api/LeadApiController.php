@@ -145,6 +145,7 @@ class LeadApiController extends Controller
                     ['value' => 'reseller', 'label' => 'Reseller'],
                 ],
                 'custom_fields' => $customFields,
+                'static_fields' => \App\Models\LeadSetting::getModuleFieldConfig('lead'),
                 'defaults' => [
                     'created_by' => $currentUser ? $currentUser->id : null,
                     'created_by_name' => $currentUser ? $currentUser->name : null,
@@ -539,6 +540,7 @@ class LeadApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('lead', $rules);
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -1041,6 +1043,7 @@ class LeadApiController extends Controller
         $rules = array_merge($baseRules, $customRules);
         $attributes = array_merge($baseAttributes, $customAttributes);
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('lead', $rules);
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {

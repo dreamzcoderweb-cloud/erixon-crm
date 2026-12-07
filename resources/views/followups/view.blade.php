@@ -615,4 +615,5 @@
     <script>
         window.visibleFollowupColumns = @json($visibleColumns ?? []);
     </script>
+    @include('layouts.partials.module_static_fields_js', ['module' => 'followup'])
 @endsection

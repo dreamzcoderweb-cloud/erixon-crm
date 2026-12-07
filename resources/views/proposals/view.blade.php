@@ -278,7 +278,7 @@
                         </label>
                         <div class="input-group">
                             <span class="input-group-text bg-light"><i class="bx bx-user-pin"></i></span>
-                            <select class="form-select" id="customer_type" name="customer_type" required>
+                            <select class="form-select" id="customer_type" name="customer_type" required readonly tabindex="-1" aria-readonly="true" style="pointer-events: none; background-color: #eceef1;">
                                 <option value="user" selected>User</option>
                                 <option value="reseller">Reseller</option>
                             </select>
@@ -436,6 +436,8 @@
                         </label>
                         <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="Enter proposal notes, warranty details, payment milestones, or additional instructions..."></textarea>
                     </div>
+
+                    @include('layouts.partials.render_custom_fields', ['customFields' => $customFields ?? [], 'prefix' => 'prop_cf'])
                 </div>
             </div>
 
@@ -557,4 +559,8 @@
         </div>
     </div>
 </div>
+@include('layouts.partials.module_static_fields_js', ['module' => 'proposal'])
+<script>
+    window.visibleProposalColumns = @json($visibleColumns ?? null);
+</script>
 @endsection

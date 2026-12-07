@@ -240,6 +240,7 @@ class DemoProcessController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('demo_process', $rules);
         $validator = Validator::make($request->all(), $rules);
         $validator->setAttributeNames($customAttributes);
 
@@ -395,6 +396,7 @@ class DemoProcessController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('demo_process', $rules);
         $validator = Validator::make($request->all(), $rules);
         $validator->setAttributeNames($customAttributes);
 

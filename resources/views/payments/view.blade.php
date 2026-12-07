@@ -186,6 +186,7 @@
                                 <input type="file" name="payment_screenshot" class="form-control" accept="image/*,.pdf" required>
                                 <small class="text-muted">Upload screenshot / payment proof (JPG, PNG, WEBP, PDF)</small>
                             </div>
+                            @include('layouts.partials.render_custom_fields', ['customFields' => $customFields ?? [], 'prefix' => 'add_pay_cf'])
                         </div>
                     </div>
                     <div class="modal-footer gap-2">
@@ -287,6 +288,7 @@
                                 <input type="file" name="payment_screenshot" class="form-control" accept="image/*,.pdf">
                                 <small class="text-muted">Leave empty to keep existing proof.</small>
                             </div>
+                            @include('layouts.partials.render_custom_fields', ['customFields' => $customFields ?? [], 'prefix' => 'edit_pay_cf'])
                         </div>
                     </div>
                     <div class="modal-footer gap-2">
@@ -298,4 +300,8 @@
         </div>
     </div>
 
+    @include('layouts.partials.module_static_fields_js', ['module' => 'payment'])
+    <script>
+        window.visiblePaymentColumns = @json($visibleColumns ?? null);
+    </script>
 @endsection

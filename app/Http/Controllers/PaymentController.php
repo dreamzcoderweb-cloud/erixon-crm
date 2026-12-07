@@ -22,6 +22,8 @@ class PaymentController extends Controller
         $data['customers']        = Customer::forUser($user)->where('status', 1)->orderBy('name')->get();
         $data['leadSources']      = LeadSource::where('status', 1)->orderBy('lead_sources_id')->get();
         $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
+        $data['visibleColumns']   = \App\Models\LeadSetting::getSettings()->payment_list_columns;
+        $data['customFields']     = \App\Models\PaymentCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get();
 
         return view('payments.view', $data);
     }
@@ -88,7 +90,7 @@ class PaymentController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('payment', [
             'customer_id'         => ['required', 'exists:customers,customer_id'],
             'lead_source_id'      => ['nullable', 'exists:lead_sources,lead_sources_id'],
             'lead_requirement_id' => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
@@ -101,7 +103,12 @@ class PaymentController extends Controller
             'tax_number'          => ['nullable', 'string', 'max:100'],
             'remarks'             => ['nullable', 'string'],
             'payment_screenshot'  => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,pdf,webp'],
-        ], [
+            'custom_fields'       => ['nullable', 'array'],
+        ]);
+        foreach (\App\Models\PaymentCustomField::where('status', 1)->where('is_required', 'Yes')->get() as $cf) {
+            $rules["custom_fields.{$cf->field_name}"] = ['required'];
+        }
+        $validated = $request->validate($rules, [
             'tax_percentage.required' => 'Tax percentage is mandatory.',
             'tax_amount.required'     => 'Tax amount is mandatory.',
             'total_amount.required'   => 'Total amount including tax is mandatory.',
@@ -134,6 +141,7 @@ class PaymentController extends Controller
             'payment_screenshot'  => $filePath,
             'tax_number'          => $validated['tax_number'] ?? null,
             'remarks'             => $validated['remarks'] ?? null,
+            'custom_fields'       => $request->input('custom_fields', []),
             'created_by'          => Auth::id(),
         ]);
 
@@ -164,7 +172,7 @@ class PaymentController extends Controller
             return response()->json(['status' => false, 'message' => 'Payment record not found.'], 404);
         }
 
-        $validated = $request->validate([
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('payment', [
             'customer_id'         => ['required', 'exists:customers,customer_id'],
             'lead_source_id'      => ['nullable', 'exists:lead_sources,lead_sources_id'],
             'lead_requirement_id' => ['nullable', 'exists:lead_requirements,lead_requirements_id'],
@@ -177,7 +185,12 @@ class PaymentController extends Controller
             'tax_number'          => ['nullable', 'string', 'max:100'],
             'remarks'             => ['nullable', 'string'],
             'payment_screenshot'  => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,pdf,webp'],
+            'custom_fields'       => ['nullable', 'array'],
         ]);
+        foreach (\App\Models\PaymentCustomField::where('status', 1)->where('is_required', 'Yes')->get() as $cf) {
+            $rules["custom_fields.{$cf->field_name}"] = ['required'];
+        }
+        $validated = $request->validate($rules);
 
         if ($request->hasFile('payment_screenshot')) {
             if (!empty($payment->payment_screenshot) && file_exists(public_path($payment->payment_screenshot))) {
@@ -207,6 +220,7 @@ class PaymentController extends Controller
         $payment->payment_date        = $validated['payment_date'];
         $payment->tax_number          = $validated['tax_number'] ?? null;
         $payment->remarks             = $validated['remarks'] ?? null;
+        $payment->custom_fields       = $request->input('custom_fields', []);
 
         $payment->save();
 

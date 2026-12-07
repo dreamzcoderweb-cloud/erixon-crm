@@ -123,7 +123,7 @@ $(document).ready(function () {
             if (row.status === 'Pending Accountant / HR Approval' || row.status === 'Pending Admin Approval') {
                 menuItems += `
                     <a class="dropdown-item admin-approve-btn text-primary" href="javascript:void(0);" data-id="${row.credit_request_id}">
-                        <i class="bx bx-check me-1"></i> Admin Approve
+                        <i class="bx bx-check me-1"></i> H/R Approval
                     </a>
                 `;
             }

@@ -90,7 +90,18 @@ class DemoProcess extends Model
 
         $userId = $user->id;
 
-        return $query->where('created_by', $userId);
+        return $query->where(function ($q) use ($userId) {
+            $q->where('created_by', $userId)
+              ->orWhere('assigned_by', $userId)
+              ->orWhere('sub_assigned_by', $userId);
+        });
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(function (DemoProcess $dp) {
+            PendingWork::syncForDemoProcess($dp);
+        });
     }
 
     /**

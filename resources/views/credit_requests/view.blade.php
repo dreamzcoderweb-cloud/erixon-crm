@@ -200,15 +200,6 @@
                                 <input type="number" step="0.01" name="credit_amount" class="form-control" placeholder="e.g. 5000.00" required>
                                 <div class="invalid-feedback"></div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label d-block">&nbsp;</label>
-                                <div class="form-check mt-1">
-                                    <input class="form-check-input" type="checkbox" name="is_estimate" value="1" id="isEstimateCheck">
-                                    <label class="form-check-label fw-bold text-primary" for="isEstimateCheck">
-                                        <i class="bx bx-calculator me-1"></i> Create as Estimate Credit
-                                    </label>
-                                </div>
-                            </div>
 
                             @if (isset($customFields) && count($customFields) > 0)
                                 @foreach ($customFields as $field)
@@ -315,15 +306,6 @@
                                 <input type="number" step="0.01" name="credit_amount" id="edit_credit_amount" class="form-control" placeholder="e.g. 5000.00" required>
                                 <div class="invalid-feedback"></div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label d-block">&nbsp;</label>
-                                <div class="form-check mt-1">
-                                    <input class="form-check-input" type="checkbox" name="is_estimate" value="1" id="edit_is_estimate">
-                                    <label class="form-check-label fw-bold text-primary" for="edit_is_estimate">
-                                        <i class="bx bx-calculator me-1"></i> Create as Estimate Credit
-                                    </label>
-                                </div>
-                            </div>
 
                             @if (isset($customFields) && count($customFields) > 0)
                                 @foreach ($customFields as $field)
@@ -384,7 +366,7 @@
                     @csrf
                     <input type="hidden" id="admin_approve_id">
                     <div class="modal-header">
-                        <h5 class="modal-title"><i class="bx bx-check-shield me-1 text-primary"></i> Admin Approval</h5>
+                        <h5 class="modal-title"><i class="bx bx-check-shield me-1 text-primary"></i> H/R Approval</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
@@ -458,4 +440,5 @@
         </div>
     </div>
 
+    @include('layouts.partials.module_static_fields_js', ['module' => 'credit_request'])
 @endsection

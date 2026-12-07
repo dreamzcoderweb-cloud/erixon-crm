@@ -28,10 +28,12 @@ class Payment extends Model
         'payment_screenshot',
         'tax_number',
         'remarks',
+        'custom_fields',
         'created_by',
     ];
 
     protected $casts = [
+        'custom_fields'  => 'array',
         'amount'         => 'decimal:2',
         'tax_percentage' => 'decimal:2',
         'tax_amount'     => 'decimal:2',

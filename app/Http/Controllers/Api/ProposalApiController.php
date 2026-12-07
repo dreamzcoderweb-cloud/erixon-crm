@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\LeadRequirement;
 use App\Models\LeadRequirementPrice;
+use App\Models\LeadSetting;
 use App\Models\Proposal;
+use App\Models\ProposalCustomField;
 use App\Models\ProposalItem;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -193,6 +195,9 @@ class ProposalApiController extends Controller
                     ['value' => 'Converted', 'label' => 'Converted'],
                     ['value' => 'Cancelled', 'label' => 'Cancelled'],
                 ],
+                'custom_fields' => ProposalCustomField::where('status', 1)->orderBy('sort_order')->orderBy('id')->get(),
+                'static_fields' => LeadSetting::getModuleFieldConfig('proposal'),
+                'proposal_company_name' => proposal_company_name(),
                 'defaults' => [
                     'customer_type'    => 'user',
                     'sales_manager_id' => $currentUser->id,
@@ -589,7 +594,7 @@ class ProposalApiController extends Controller
             'canceled'  => 'Cancelled',
         ]);
 
-        return Validator::make($payload, [
+        $rules = LeadSetting::applyStaticFieldRules('proposal', [
             'customer_name'           => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
             'customer_type'           => ['nullable', 'string', 'in:user,reseller'],
             'customer_mobile'         => ['required_without:customer_id', 'nullable', 'string', 'max:20'],
@@ -603,6 +608,7 @@ class ProposalApiController extends Controller
             'sales_manager_mobile'    => ['nullable', 'string', 'max:20'],
             'notes'                   => ['nullable', 'string'],
             'status'                  => ['nullable', 'string', 'in:Active,Inactive,Converted,Cancelled'],
+            'custom_fields'           => ['nullable', 'array'],
             'items'                   => ['required', 'array', 'min:1'],
             'items.*.package'         => ['nullable', 'numeric', 'min:0'],
             'items.*.product_package' => ['nullable'],
@@ -612,6 +618,12 @@ class ProposalApiController extends Controller
             'items.*.tax_amount'      => ['nullable', 'numeric', 'min:0'],
             'items.*.amount'          => ['nullable', 'numeric', 'min:0'],
         ]);
+
+        foreach (ProposalCustomField::where('status', 1)->where('is_required', 'Yes')->get() as $cf) {
+            $rules["custom_fields.{$cf->field_name}"] = ['required'];
+        }
+
+        return Validator::make($payload, $rules);
     }
 
     /**
@@ -632,9 +644,11 @@ class ProposalApiController extends Controller
         $customerEmail = $validated['customer_email']
             ?? $validated['email']
             ?? ($customerRecord?->email ?? $existing?->customer_email);
-        $customerType = !empty($validated['customer_type'])
-            ? strtolower(trim((string) $validated['customer_type']))
-            : strtolower(trim((string) ($customerRecord?->customer_type ?? $existing?->customer_type ?? 'user')));
+        $customerType = $customerRecord
+            ? strtolower(trim((string) ($customerRecord->customer_type ?? 'user')))
+            : (!empty($validated['customer_type'])
+                ? strtolower(trim((string) $validated['customer_type']))
+                : strtolower(trim((string) ($existing?->customer_type ?? 'user'))));
 
         $salesManagerId = !empty($validated['sales_manager_id']) ? (int) $validated['sales_manager_id'] : null;
         $salesManagerName = $validated['sales_manager_name'] ?? null;
@@ -737,6 +751,7 @@ class ProposalApiController extends Controller
                 'sales_manager_name'     => $party['sales_manager_name'],
                 'sales_manager_mobile'   => $party['sales_manager_mobile'],
                 'notes'                  => $validated['notes'] ?? null,
+                'custom_fields'          => $request->input('custom_fields', []),
                 'subtotal'               => $computed['subtotal'],
                 'total_tax'              => $computed['total_tax'],
                 'total_amount'           => $computed['total_amount'],
@@ -901,6 +916,7 @@ class ProposalApiController extends Controller
                 'sales_manager_name'     => $party['sales_manager_name'],
                 'sales_manager_mobile'   => $party['sales_manager_mobile'],
                 'notes'                  => $request->has('notes') ? ($validated['notes'] ?? null) : $proposal->notes,
+                'custom_fields'          => $request->has('custom_fields') ? ($request->input('custom_fields', []) ?? []) : $proposal->custom_fields,
                 'status'                 => !empty($validated['status']) ? $validated['status'] : $proposal->status,
                 'subtotal'               => $computed['subtotal'],
                 'total_tax'              => $computed['total_tax'],

@@ -153,11 +153,27 @@ class StaffAuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()?->delete();
+        $user = $request->user();
+        if ($user) {
+            $logoutCheck = $user->canLogout();
+            if (!$logoutCheck['allowed']) {
+                return response()->json([
+                    'status'          => false,
+                    'can_logout'      => false,
+                    'message'         => $logoutCheck['message'],
+                    'completed_calls' => $logoutCheck['completed'],
+                    'required_calls'  => $logoutCheck['required'],
+                    'remaining_calls' => $logoutCheck['remaining'],
+                ], 422);
+            }
+        }
+
+        $user?->currentAccessToken()?->delete();
 
         return response()->json([
-            'status'  => true,
-            'message' => 'Logged out successfully',
+            'status'     => true,
+            'can_logout' => true,
+            'message'    => 'Logged out successfully',
         ]);
     }
 
@@ -174,16 +190,17 @@ class StaffAuthController extends Controller
 
         try {
             $check = $user->canCheckOut();
+            $logoutCheck = $user->canLogout();
 
             return response()->json([
                 'status'          => true,
                 'can_checkout'    => $check['allowed'],
-                'can_logout'      => true,
-                'message'         => $check['message'],
-                'completed_calls' => $check['completed'],
-                'required_calls'  => $check['required'],
-                'remaining_calls' => $check['remaining'],
-                'is_mandatory'    => $user->isSalesManager(),
+                'can_logout'      => $logoutCheck['allowed'],
+                'message'         => $logoutCheck['allowed'] ? $check['message'] : $logoutCheck['message'],
+                'completed_calls' => $logoutCheck['completed'],
+                'required_calls'  => $logoutCheck['required'],
+                'remaining_calls' => $logoutCheck['remaining'],
+                'is_mandatory'    => !$user->isSuperAdmin(),
             ]);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('StaffAuth callCheckOutStatus error: ' . $e->getMessage());

@@ -120,6 +120,7 @@ class DemoProcessApiController extends Controller
                 'lead_requirements' => $leadRequirements,
                 'products'          => $leadRequirements,
                 'custom_fields'     => $customFields,
+                'static_fields'     => \App\Models\LeadSetting::getModuleFieldConfig('demo_process'),
                 'customer_types'    => [
                     'New Customer',
                     'Existing Customer',
@@ -315,6 +316,7 @@ class DemoProcessApiController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('demo_process', $rules);
         $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames($customAttributes);
 
@@ -492,6 +494,7 @@ class DemoProcessApiController extends Controller
             $customAttributes["custom_fields.{$rcf->field_name}"] = $rcf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('demo_process', $rules);
         $validator = Validator::make($payload, $rules);
         $validator->setAttributeNames($customAttributes);
 

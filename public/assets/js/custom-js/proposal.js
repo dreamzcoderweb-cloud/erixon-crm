@@ -648,6 +648,7 @@ $(document).ready(function () {
             },
             {
                 data: 'proposal_number',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('proposal_number'),
                 render: function (data, type, row) {
                     if (type !== 'display') return data;
                     const createdDate = row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
@@ -659,6 +660,7 @@ $(document).ready(function () {
             },
             {
                 data: 'customer_name',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('customer_details'),
                 render: function (data, type, row) {
                     if (type !== 'display') return `${data || ''} ${row.customer_mobile || ''} ${row.customer_email || ''}`;
                     const custType = (row.customer_type || 'user').toLowerCase();
@@ -673,6 +675,7 @@ $(document).ready(function () {
             },
             {
                 data: 'lead_requirement_name',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('lead_requirement'),
                 render: function (data, type) {
                     if (type !== 'display') return data || 'N/A';
                     return data ? `<span class="badge bg-label-primary">${data}</span>` : '<span class="text-muted">-</span>';
@@ -680,6 +683,7 @@ $(document).ready(function () {
             },
             {
                 data: 'items',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('product_packages'),
                 render: function (data, type, row) {
                     function getPkgLabel(i) {
                         if (i.package !== undefined && i.package !== null && !isNaN(i.package) && Number(i.package) > 0) {
@@ -703,6 +707,7 @@ $(document).ready(function () {
             },
             {
                 data: 'sales_manager_name',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('sales_manager'),
                 render: function (data, type, row) {
                     if (type !== 'display') return `${data || 'Unassigned'} ${row.sales_manager_mobile || ''}`;
                     return `
@@ -713,6 +718,7 @@ $(document).ready(function () {
             },
             {
                 data: 'status',
+                visible: !Array.isArray(window.visibleProposalColumns) || window.visibleProposalColumns.includes('status'),
                 className: 'text-center',
                 render: function (data, type) {
                     const st = data || 'Active';
@@ -978,6 +984,19 @@ $(document).ready(function () {
                 $('#sales_manager_name').val(p.sales_manager_name || '');
                 $('#sales_manager_mobile').val(p.sales_manager_mobile || '');
                 $('#notes').val(p.notes || '');
+                $('#proposalForm .cf-input').each(function () {
+                    const $el = $(this);
+                    const k = $el.data('cf-name');
+                    const cf = (p.custom_fields && typeof p.custom_fields === 'object') ? p.custom_fields : {};
+                    if ($el.is(':checkbox')) {
+                        const arr = Array.isArray(cf[k]) ? cf[k] : (cf[k] ? [cf[k]] : []);
+                        $el.prop('checked', arr.includes($el.val()));
+                    } else if ($el.is(':radio')) {
+                        $el.prop('checked', cf[k] == $el.val());
+                    } else {
+                        $el.val(cf[k] ?? '');
+                    }
+                });
 
                 // Set Customer Select2 value
                 if ($.fn.select2) {

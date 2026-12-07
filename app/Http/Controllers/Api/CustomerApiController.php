@@ -245,6 +245,7 @@ class CustomerApiController extends Controller
                     ['value' => 0, 'label' => 'Inactive'],
                 ],
                 'custom_fields' => $customFields,
+                'static_fields' => \App\Models\LeadSetting::getModuleFieldConfig('customer'),
                 'defaults' => [
                     'created_by' => $currentUser ? $currentUser->id : null,
                     'created_by_name' => $currentUser ? $currentUser->name : null,
@@ -422,6 +423,7 @@ class CustomerApiController extends Controller
             $attributes[$key] = $cf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('customer', $rules);
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {
@@ -1085,6 +1087,7 @@ class CustomerApiController extends Controller
             $attributes[$key] = $cf->field_label;
         }
 
+        $rules = \App\Models\LeadSetting::applyStaticFieldRules('customer', $rules);
         $validator = Validator::make($payload, $rules, [], $attributes);
 
         if ($validator->fails()) {

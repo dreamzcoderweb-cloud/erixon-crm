@@ -81,4 +81,79 @@ class PendingWork extends Model
 
         return $query->where('user_id', $user->id);
     }
+
+    /**
+     * Auto-create or finish PendingWork when a DemoProcess is assigned to a PM without sub-assignment.
+     */
+    public static function syncForDemoProcess(DemoProcess $dp): void
+    {
+        $prefix = 'Demo Process #' . $dp->demo_process_id . ' ';
+
+        if (!empty($dp->assigned_by) && empty($dp->sub_assigned_by) && $dp->status !== 'Finished') {
+            $exists = self::where('user_id', $dp->assigned_by)
+                ->where('notes', 'like', $prefix . '%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->exists();
+
+            if (!$exists) {
+                $customerName = trim((string) ($dp->customer_name ?? 'Customer'));
+                self::create([
+                    'user_id' => $dp->assigned_by,
+                    'date'    => now()->toDateString(),
+                    'notes'   => $prefix . "({$customerName}) assigned to you - Sub-assign pending.",
+                    'status'  => self::STATUS_PENDING,
+                ]);
+            }
+        } else {
+            self::where('notes', 'like', $prefix . '%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+        }
+    }
+
+    /**
+     * Auto-create or finish PendingWork for Accountant & HR designation/role users
+     * when a CreditRequest is in 'Pending Accountant / HR Approval' status.
+     */
+    public static function syncForCreditRequest(CreditRequest $cr): void
+    {
+        $prefix = 'Credit Request #' . $cr->credit_request_id . ' ';
+        $status = trim((string) $cr->status);
+
+        if ($status === 'Pending Accountant / HR Approval') {
+            $targetUsers = User::where('status', 1)
+                ->where(function ($q) {
+                    $q->whereRaw('LOWER(COALESCE(designation, "")) LIKE ?', ['%account%'])
+                      ->orWhereRaw('LOWER(COALESCE(designation, "")) LIKE ?', ['%hr%'])
+                      ->orWhereHas('roles', function ($rq) {
+                          $rq->whereRaw('LOWER(name) LIKE ?', ['%account%'])
+                             ->orWhereRaw('LOWER(name) LIKE ?', ['%hr%']);
+                      });
+                })
+                ->get(['id']);
+
+            $customerName = $cr->customer?->name ?? ('Customer #' . $cr->customer_id);
+            $amount = number_format((float) $cr->credit_amount, 2);
+
+            foreach ($targetUsers as $targetUser) {
+                $exists = self::where('user_id', $targetUser->id)
+                    ->where('notes', 'like', $prefix . '%')
+                    ->where('status', '!=', self::STATUS_FINISHED)
+                    ->exists();
+
+                if (!$exists) {
+                    self::create([
+                        'user_id' => $targetUser->id,
+                        'date'    => now()->toDateString(),
+                        'notes'   => $prefix . "({$customerName} - ₹{$amount}) - Pending Accountant / HR Approval.",
+                        'status'  => self::STATUS_PENDING,
+                    ]);
+                }
+            }
+        } else {
+            self::where('notes', 'like', $prefix . '%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+        }
+    }
 }
