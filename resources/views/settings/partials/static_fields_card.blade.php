@@ -12,6 +12,7 @@
         </button>
     </div>
     <div class="card-body p-0">
+        <div class="mx-3 mt-3 d-none" id="sf_alert_{{ $module }}"></div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
@@ -47,7 +48,6 @@
                 </tbody>
             </table>
         </div>
-        <div class="p-3 d-none" id="sf_alert_{{ $module }}"></div>
     </div>
 </div>
 
@@ -90,14 +90,37 @@ $(function() {
             },
             success: function(res) {
                 $btn.prop('disabled', false);
-                const $al = $('#sf_alert_' + mod);
-                $al.removeClass('d-none alert-danger').addClass('alert alert-success py-2 mb-0').html('<i class="bx bx-check-circle me-1"></i>' + (res.message || 'Saved successfully.'));
-                setTimeout(() => $al.addClass('d-none'), 3000);
+                const msg = (res && res.message) ? res.message : 'Saved successfully.';
+                if ($('#settingsAlertContainer').length) {
+                    $('#settingsAlertContainer').html(`
+                        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
+                            <i class="bx bx-check-circle me-1"></i> ${msg}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    `);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    setTimeout(() => $('#settingsAlertContainer .alert').alert('close'), 6000);
+                } else {
+                    const $al = $('#sf_alert_' + mod);
+                    $al.removeClass('d-none alert-danger').addClass('alert alert-success py-2 mb-2').html('<i class="bx bx-check-circle me-1"></i>' + msg);
+                    setTimeout(() => $al.addClass('d-none'), 6000);
+                }
             },
             error: function(xhr) {
                 $btn.prop('disabled', false);
-                const $al = $('#sf_alert_' + mod);
-                $al.removeClass('d-none alert-success').addClass('alert alert-danger py-2 mb-0').html(xhr.responseJSON?.message || 'Failed to save settings.');
+                const msg = xhr.responseJSON?.message || 'Failed to save settings.';
+                if ($('#settingsAlertContainer').length) {
+                    $('#settingsAlertContainer').html(`
+                        <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
+                            <i class="bx bx-error-circle me-1"></i> ${msg}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    `);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                    const $al = $('#sf_alert_' + mod);
+                    $al.removeClass('d-none alert-success').addClass('alert alert-danger py-2 mb-2').html('<i class="bx bx-error-circle me-1"></i>' + msg);
+                }
             }
         });
     });

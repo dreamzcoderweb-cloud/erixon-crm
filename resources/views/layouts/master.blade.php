@@ -464,7 +464,7 @@
     <script src="{{ asset('assets/js/custom-js/credit_request.js') }}?v={{ filemtime(public_path('assets/js/custom-js/credit_request.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/payment.js') }}?v={{ filemtime(public_path('assets/js/custom-js/payment.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/proposal.js') }}?v={{ filemtime(public_path('assets/js/custom-js/proposal.js')) }}"></script>
-    <script src="{{ asset('assets/js/custom-js/pending-work.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-js/pending-work.js') }}?v={{ filemtime(public_path('assets/js/custom-js/pending-work.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/daily-learning.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/commitment.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/incentive.js') }}"></script>
@@ -481,6 +481,37 @@
     <script src="{{ asset('assets/js/dashboards-analytics.js') }}"></script>
 
     <script async defer src="https://buttons.github.io/buttons.js"></script>
+
+    <script>
+        $(document).ajaxError(function (event, xhr) {
+            if (xhr && xhr.status === 403) {
+                $('.modal.show').each(function () {
+                    $(this).modal('hide');
+                });
+                const msg = (xhr.responseJSON && xhr.responseJSON.message)
+                    ? xhr.responseJSON.message
+                    : 'Permission denied: you do not have permission to perform this action.';
+                setTimeout(function () {
+                    const $container = $('#alert-container, #alertContainer, #settingsAlertContainer, .container-xxl').first();
+                    if ($container.length && $('.container-xxl .alert-danger:visible').length === 0) {
+                        const alertHtml = `
+                            <div class="alert alert-danger alert-dismissible fade show global-403-alert mb-3" role="alert">
+                                <i class="bx bx-lock-alt me-1"></i> ${msg}
+                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                            </div>
+                        `;
+                        if ($container.is('#alert-container, #alertContainer, #settingsAlertContainer')) {
+                            $container.html(alertHtml);
+                        } else {
+                            $container.find('.global-403-alert').remove();
+                            $container.prepend(alertHtml);
+                        }
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                }, 50);
+            }
+        });
+    </script>
 
     @stack('scripts')
 </body>

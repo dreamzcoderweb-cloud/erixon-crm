@@ -310,8 +310,11 @@ $(document).ready(function () {
                     showAlert('danger', res.message || 'Failed to update status.');
                 }
             },
-            error: function () {
-                showAlert('danger', 'Error updating status.');
+            error: function (xhr) {
+                const msg = xhr.status === 403
+                    ? 'You do not have permission to update pending work status.'
+                    : (xhr.responseJSON?.message || 'Error updating status.');
+                showAlert('danger', msg);
             }
         });
     });
@@ -392,8 +395,11 @@ $(document).ready(function () {
                 $('#savePendingWorkBtnText').text('Update Pending Work');
                 $('#pendingWorkModal').modal('show');
             },
-            error: function () {
-                showAlert('danger', 'Error retrieving record.');
+            error: function (xhr) {
+                const msg = xhr.status === 403
+                    ? 'You do not have permission to edit pending work records.'
+                    : (xhr.responseJSON?.message || 'Error retrieving record.');
+                showAlert('danger', msg);
             }
         });
     });
@@ -428,9 +434,13 @@ $(document).ready(function () {
                     showAlert('danger', res.message || 'Failed to delete record.');
                 }
             },
-            error: function () {
+            error: function (xhr) {
                 $btn.prop('disabled', false).html('<i class="bx bx-trash me-1"></i> Delete');
-                showAlert('danger', 'Error deleting record.');
+                $('#deletePendingWorkModal').modal('hide');
+                const msg = xhr.status === 403
+                    ? 'You do not have permission to delete pending work records.'
+                    : (xhr.responseJSON?.message || 'Error deleting record.');
+                showAlert('danger', msg);
             }
         });
     });
