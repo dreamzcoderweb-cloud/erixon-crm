@@ -142,19 +142,8 @@ class CallLog extends Model
             }
         }
 
-        // Staff scope: own calls or calls linked to own leads/customers
-        return $query->where(function ($q) use ($userId) {
-            $q->where('call_logs.user_id', $userId)
-              ->orWhereHas('lead', function ($lq) use ($userId) {
-                  $lq->where('assigned_to', $userId)
-                    ->orWhere('created_by', $userId);
-              })
-              ->orWhereHas('customer', function ($cq) use ($userId) {
-                  $cq->where('created_by', $userId)
-                    ->orWhere('owner_by', $userId)
-                    ->orWhere('assign_by', $userId);
-              });
-        });
+        // Staff scope: strictly only calls made/logged by the current staff user
+        return $query->where('call_logs.user_id', $userId);
     }
 
     /**

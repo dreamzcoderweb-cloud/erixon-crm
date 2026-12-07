@@ -444,14 +444,14 @@
 
     <!-- Custom JS -->
     <script src="{{ asset('assets/js/custom-js/date_formatter.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/customer.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-js/customer.js') }}?v={{ filemtime(public_path('assets/js/custom-js/customer.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/lead_source.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/coordination.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/lead_stage.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/lead_requirement.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/lost_reason.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/followup.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/lead.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-js/lead.js') }}?v={{ filemtime(public_path('assets/js/custom-js/lead.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/role.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/staff.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/lead_document.js') }}"></script>
@@ -461,15 +461,15 @@
     <script src="{{ asset('assets/js/custom-js/attendance.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/attendance_report.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/leaves.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/credit_request.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/payment.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/proposal.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-js/credit_request.js') }}?v={{ filemtime(public_path('assets/js/custom-js/credit_request.js')) }}"></script>
+    <script src="{{ asset('assets/js/custom-js/payment.js') }}?v={{ filemtime(public_path('assets/js/custom-js/payment.js')) }}"></script>
+    <script src="{{ asset('assets/js/custom-js/proposal.js') }}?v={{ filemtime(public_path('assets/js/custom-js/proposal.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/pending-work.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/daily-learning.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/commitment.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/incentive.js') }}"></script>
     <script src="{{ asset('assets/js/custom-js/notification.js') }}"></script>
-    <script src="{{ asset('assets/js/custom-js/demo_process.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-js/demo_process.js') }}?v={{ filemtime(public_path('assets/js/custom-js/demo_process.js')) }}"></script>
     <script src="{{ asset('assets/js/custom-js/audit_log.js') }}"></script>
     <!-- Vendors JS -->
     <script src="{{ asset('assets/vendor/libs/apex-charts/apexcharts.js') }}"></script>
