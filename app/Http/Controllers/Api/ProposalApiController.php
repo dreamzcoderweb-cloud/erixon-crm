@@ -113,21 +113,64 @@ class ProposalApiController extends Controller
                 ];
             })->values();
 
-        // Active lead requirements with pre-configured pricing slabs (matches Admin Panel)
-        $leadRequirements = LeadRequirement::with(['prices' => function ($q) {
+        // Active lead requirements with pre-configured pricing slabs (filtered by customer_type when provided)
+        $normalizedPrefType = $preferredType ? strtolower(trim((string) $preferredType)) : null;
+
+        $leadRequirementsQuery = LeadRequirement::with(['prices' => function ($q) {
                 $q->where('status', 1)->orderBy('quantity', 'asc');
             }])
             ->where('status', 1)
             ->orderBy('name', 'asc')
-            ->get(['lead_requirements_id', 'name', 'pricing_type'])
-            ->map(function ($req) use ($preferredType) {
+            ->get(['lead_requirements_id', 'name', 'pricing_type']);
+
+        if ($normalizedPrefType && in_array($normalizedPrefType, ['user', 'reseller'], true)) {
+            $leadRequirementsQuery = $leadRequirementsQuery->filter(function ($req) use ($normalizedPrefType) {
+                $priceTypes = $req->prices->pluck('customer_type')
+                    ->filter()
+                    ->map(fn ($t) => strtolower(trim((string) $t)))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (!empty($priceTypes)) {
+                    return in_array($normalizedPrefType, $priceTypes, true) || in_array('all', $priceTypes, true);
+                }
+
+                $lowName = strtolower((string) $req->name);
+                if ($normalizedPrefType === 'reseller') {
+                    return str_contains($lowName, 'reseller') || !str_contains($lowName, 'user');
+                }
+                return str_contains($lowName, 'user') || !str_contains($lowName, 'reseller');
+            });
+        }
+
+        $leadRequirements = $leadRequirementsQuery->map(function ($req) use ($normalizedPrefType) {
+                $pricesToFormat = $req->prices;
+                if ($normalizedPrefType && in_array($normalizedPrefType, ['user', 'reseller'], true)) {
+                    $filteredPrices = $req->prices->filter(function ($p) use ($normalizedPrefType) {
+                        $pt = strtolower(trim((string) $p->customer_type));
+                        return $pt === $normalizedPrefType || $pt === 'all';
+                    });
+                    if ($filteredPrices->isNotEmpty()) {
+                        $pricesToFormat = $filteredPrices;
+                    }
+                }
+
+                $customerTypes = $req->prices->pluck('customer_type')
+                    ->filter()
+                    ->map(fn ($t) => strtolower(trim((string) $t)))
+                    ->unique()
+                    ->values()
+                    ->all();
+
                 return [
-                    'id'           => (int) $req->lead_requirements_id,
-                    'value'        => (int) $req->lead_requirements_id,
-                    'name'         => $req->name,
-                    'label'        => $req->name,
-                    'pricing_type' => $req->pricing_type ?? 'slab',
-                    'prices'       => $this->formatSortedSlabs($req->prices, $preferredType),
+                    'id'             => (int) $req->lead_requirements_id,
+                    'value'          => (int) $req->lead_requirements_id,
+                    'name'           => $req->name,
+                    'label'          => $req->name,
+                    'pricing_type'   => $req->pricing_type ?? 'slab',
+                    'customer_types' => $customerTypes,
+                    'prices'         => $this->formatSortedSlabs($pricesToFormat, $normalizedPrefType),
                 ];
             })->values();
 
