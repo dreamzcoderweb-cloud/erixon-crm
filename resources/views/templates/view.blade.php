@@ -19,6 +19,7 @@
                         <tr>
                             <th>#</th>
                             <th>Type</th>
+                            <th>Name / DLT ID</th>
                             <th>Title</th>
                             <th>Content Preview</th>
                             <th>Status</th>
@@ -64,6 +65,16 @@
                                     <option value="Active">Active</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Template Name (Code)</label>
+                                <input type="text" name="template_name" class="form-control" placeholder="e.g. Erixoncrm1">
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">DLT Template ID</label>
+                                <input type="text" name="dlt_template_id" class="form-control" placeholder="e.g. 1477179143805707042">
                                 <div class="invalid-feedback"></div>
                             </div>
                             <div class="col-md-12">
@@ -120,6 +131,16 @@
                                     <option value="Active">Active</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Template Name (Code)</label>
+                                <input type="text" name="template_name" id="edit_template_name" class="form-control">
+                                <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">DLT Template ID</label>
+                                <input type="text" name="dlt_template_id" id="edit_template_dlt_id" class="form-control">
                                 <div class="invalid-feedback"></div>
                             </div>
                             <div class="col-md-12">

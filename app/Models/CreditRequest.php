@@ -99,5 +99,9 @@ class CreditRequest extends Model
         static::saved(function (CreditRequest $cr) {
             PendingWork::syncForCreditRequest($cr);
         });
+
+        static::updated(function (CreditRequest $cr) {
+            try { \App\Services\SmsService::sendForCreditRequestUpdated($cr); } catch (\Throwable $e) {}
+        });
     }
 }

@@ -15,6 +15,8 @@ class Template extends Model
 
     protected $fillable = [
         'type',
+        'template_name',
+        'dlt_template_id',
         'title',
         'content',
         'status',

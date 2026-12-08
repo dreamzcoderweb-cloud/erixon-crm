@@ -416,4 +416,15 @@ class CallLog extends Model
             'period_completed_followups'=> $periodFuCounts['completed'],
         ];
     }
+
+    protected static function booted(): void
+    {
+        static::created(function (CallLog $callLog) {
+            try {
+                \App\Services\SmsService::sendCallOutcomeSms($callLog);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Missed call SMS trigger error: ' . $e->getMessage());
+            }
+        });
+    }
 }

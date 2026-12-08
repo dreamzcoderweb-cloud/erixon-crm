@@ -136,4 +136,11 @@ class Followup extends Model
               });
         });
     }
+
+    protected static function booted(): void
+    {
+        static::created(function (Followup $fu) {
+            try { \App\Services\SmsService::sendForFollowupCreated($fu); } catch (\Throwable $e) {}
+        });
+    }
 }

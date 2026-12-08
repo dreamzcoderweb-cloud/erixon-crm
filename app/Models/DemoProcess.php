@@ -102,6 +102,10 @@ class DemoProcess extends Model
         static::saved(function (DemoProcess $dp) {
             PendingWork::syncForDemoProcess($dp);
         });
+
+        static::created(function (DemoProcess $dp) {
+            try { \App\Services\SmsService::sendForDemoCreated($dp); } catch (\Throwable $e) {}
+        });
     }
 
     /**

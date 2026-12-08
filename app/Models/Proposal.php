@@ -69,6 +69,10 @@ class Proposal extends Model
         static::restoring(function ($proposal) {
             $proposal->items()->restore();
         });
+
+        static::created(function (Proposal $proposal) {
+            try { \App\Services\SmsService::sendForProposalCreated($proposal); } catch (\Throwable $e) {}
+        });
     }
 
     public function items()

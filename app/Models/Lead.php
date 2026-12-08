@@ -59,6 +59,14 @@ class Lead extends Model
                 $log->delete();
             }
         });
+
+        static::created(function (Lead $lead) {
+            try { \App\Services\SmsService::sendForLeadCreated($lead); } catch (\Throwable $e) {}
+        });
+
+        static::updated(function (Lead $lead) {
+            try { \App\Services\SmsService::sendForLeadUpdated($lead); } catch (\Throwable $e) {}
+        });
     }
 
     public function customer()

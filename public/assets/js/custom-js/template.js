@@ -32,6 +32,15 @@ $(document).ready(function () {
                 }
             },
             {
+                data: 'template_name',
+                render: function (data, type, row) {
+                    if (type !== 'display') return `${data || ''} ${row.dlt_template_id || ''}`;
+                    const code = data ? `<span class="fw-semibold text-primary">${data}</span>` : '<span class="text-muted">-</span>';
+                    const dlt = row.dlt_template_id ? `<div class="text-muted small">${row.dlt_template_id}</div>` : '';
+                    return code + dlt;
+                }
+            },
+            {
                 data: 'title',
                 render: function (data, type) {
                     if (type !== 'display') return data;
@@ -191,6 +200,8 @@ $(document).ready(function () {
                     let tmpl = response.data;
                     $('#edit_template_id').val(tmpl.template_id);
                     $('#edit_template_type').val(tmpl.type);
+                    $('#edit_template_name').val(tmpl.template_name || '');
+                    $('#edit_template_dlt_id').val(tmpl.dlt_template_id || '');
                     $('#edit_template_title').val(tmpl.title);
                     $('#edit_template_content').val(tmpl.content);
                     $('#edit_template_status').val(tmpl.status);

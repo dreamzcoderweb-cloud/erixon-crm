@@ -91,4 +91,11 @@ class Payment extends Model
               });
         });
     }
+
+    protected static function booted(): void
+    {
+        static::created(function (Payment $payment) {
+            try { \App\Services\SmsService::sendForPaymentCreated($payment); } catch (\Throwable $e) {}
+        });
+    }
 }

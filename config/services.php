@@ -40,4 +40,11 @@ return [
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/firebase/firebase_credentials.json')),
     ],
 
+    'instantalerts' => [
+        'url'       => env('INSTANTALERTS_API_URL', 'https://instantalerts.in/api/smsapi'),
+        'api_key'   => env('INSTANTALERTS_API_KEY', '1192a1259bd0aaa62bb5395ce97c33e0'),
+        'sender_id' => env('INSTANTALERTS_SENDER_ID', 'ERIXON'),
+        'route'     => env('INSTANTALERTS_ROUTE', '2'),
+    ],
+
 ];

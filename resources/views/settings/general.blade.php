@@ -228,7 +228,7 @@
                         </div>
 
                         <!-- WhatsApp No -->
-                        <div class="col-md-12 mb-3">
+                        <div class="col-md-6 mb-3">
                             <label for="whatsapp_no" class="form-label fw-semibold">WhatsApp No</label>
                             <div class="input-group input-group-merge">
                                 <span class="input-group-text"><i class="bx bxl-whatsapp text-success"></i></span>
@@ -239,6 +239,44 @@
                             @error('whatsapp_no')
                                 <div class="invalid-feedback d-block">{{ $message }}</div>
                             @enderror
+                        </div>
+
+                        <!-- Company Helpline Number ({#cbn#}) -->
+                        <div class="col-md-6 mb-3">
+                            <label for="company_helpline" class="form-label fw-semibold">Company Helpline Number (SMS Callback)</label>
+                            <div class="input-group input-group-merge">
+                                <span class="input-group-text"><i class="bx bx-phone-call text-primary"></i></span>
+                                <input type="text" class="form-control @error('company_helpline') is-invalid @enderror"
+                                    id="company_helpline" name="company_helpline"
+                                    value="{{ old('company_helpline', $setting->company_helpline) }}" placeholder="Used for {#cbn#} in SMS templates" />
+                            </div>
+                            @error('company_helpline')
+                                <div class="invalid-feedback d-block">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <!-- InstantAlerts SMS Gateway Config -->
+                        <div class="col-12 mt-2 mb-2">
+                            <h6 class="fw-bold text-primary border-bottom pb-2"><i class="bx bx-message-square-dots me-1"></i> InstantAlerts SMS Gateway (DLT)</h6>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="instantalerts_api_key" class="form-label fw-semibold">InstantAlerts API Key</label>
+                            <input type="text" class="form-control" id="instantalerts_api_key" name="instantalerts_api_key"
+                                value="{{ old('instantalerts_api_key', $setting->instantalerts_api_key) }}" placeholder="API Key" />
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="instantalerts_sender_id" class="form-label fw-semibold">Sender ID</label>
+                            <input type="text" class="form-control" id="instantalerts_sender_id" name="instantalerts_sender_id"
+                                value="{{ old('instantalerts_sender_id', $setting->instantalerts_sender_id ?? 'ERIXON') }}" placeholder="e.g. ERIXON" />
+                        </div>
+                        <div class="col-md-12 mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="sms_auto_missed_call" name="sms_auto_missed_call" value="1"
+                                    {{ old('sms_auto_missed_call', $setting->sms_auto_missed_call ?? true) ? 'checked' : '' }}>
+                                <label class="form-check-label fw-semibold" for="sms_auto_missed_call">
+                                    Auto-send Missed Call / Unable to Connect SMS (<code>Erixoncrm2</code>) on unanswered calls
+                                </label>
+                            </div>
                         </div>
 
                         <!-- Theme Color -->

@@ -29,10 +29,12 @@ class TemplateController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'type'    => ['required', 'string', 'max:100'],
-            'title'   => ['required', 'string', 'max:255'],
-            'content' => ['required', 'string'],
-            'status'  => ['required', 'in:Active,Inactive'],
+            'type'            => ['required', 'string', 'max:100'],
+            'template_name'   => ['nullable', 'string', 'max:100'],
+            'dlt_template_id' => ['nullable', 'string', 'max:100'],
+            'title'           => ['required', 'string', 'max:255'],
+            'content'         => ['required', 'string'],
+            'status'          => ['required', 'in:Active,Inactive'],
         ]);
 
         $template = Template::create($validated);
@@ -71,10 +73,12 @@ class TemplateController extends Controller
         }
 
         $validated = $request->validate([
-            'type'    => ['required', 'string', 'max:100'],
-            'title'   => ['required', 'string', 'max:255'],
-            'content' => ['required', 'string'],
-            'status'  => ['required', 'in:Active,Inactive'],
+            'type'            => ['required', 'string', 'max:100'],
+            'template_name'   => ['nullable', 'string', 'max:100'],
+            'dlt_template_id' => ['nullable', 'string', 'max:100'],
+            'title'           => ['required', 'string', 'max:255'],
+            'content'         => ['required', 'string'],
+            'status'          => ['required', 'in:Active,Inactive'],
         ]);
 
         $template->update($validated);
