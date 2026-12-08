@@ -329,31 +329,25 @@
             <thead>
                 <tr>
                     <th style="width: 24px;">#</th>
-                    <th>Proposal No</th>
+                    <th>Proposal ID</th>
                     <th>Customer</th>
-                    <th>Mobile</th>
-                    <th>Requirement</th>
-                    <th>Sales Manager</th>
-                    <th style="text-align: right;">Total (₹)</th>
+                    <th>Product Package</th>
+                    <th>Lead Requirement</th>
                     <th>Status</th>
-                    <th>Date</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse(($proposals ?? []) as $i => $p)
                     <tr>
                         <td>{{ $i + 1 }}</td>
-                        <td><strong>{{ $p['proposal_number'] }}</strong></td>
-                        <td>{{ $p['customer_name'] ?? '—' }}</td>
-                        <td>{{ $p['customer_mobile'] ?? '—' }}</td>
-                        <td>{{ $p['lead_requirement_name'] ?? '—' }}</td>
-                        <td>{{ $p['sales_manager_name'] ?? '—' }}</td>
-                        <td style="text-align: right;">{{ number_format((float) ($p['total_amount'] ?? 0), 2) }}</td>
+                        <td><strong>#{{ $p['proposal_id'] }}</strong></td>
+                        <td>{{ $p['customer'] ?? '—' }}</td>
+                        <td>{{ $p['product_package'] ?? '—' }}</td>
+                        <td>{{ $p['lead_requirement'] ?? '—' }}</td>
                         <td>{{ $p['status'] ?? 'Active' }}</td>
-                        <td>{{ $p['created_at'] ?? '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" style="text-align: center; color: #64748b;">No proposals found.</td></tr>
+                    <tr><td colspan="6" style="text-align: center; color: #64748b;">No proposals found.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -366,31 +360,23 @@
             <thead>
                 <tr>
                     <th style="width: 24px;">#</th>
-                    <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Lead Source</th>
-                    <th>Requirement</th>
-                    <th style="text-align: right;">Amount (₹)</th>
-                    <th>Requested By</th>
+                    <th>Credit Request ID</th>
+                    <th>Name</th>
+                    <th>Request By</th>
                     <th>Status</th>
-                    <th>Date</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse(($credit_requests ?? []) as $i => $cr)
                     <tr>
                         <td>{{ $i + 1 }}</td>
-                        <td>{{ $cr['customer_name'] ?? '—' }}</td>
-                        <td>{{ $cr['phone'] ?? '—' }}</td>
-                        <td>{{ $cr['lead_source_name'] ?? '—' }}</td>
-                        <td>{{ $cr['lead_requirement_name'] ?? '—' }}</td>
-                        <td style="text-align: right;">{{ number_format((float) ($cr['credit_amount'] ?? 0), 2) }}</td>
-                        <td>{{ $cr['requested_by_name'] ?? '—' }}</td>
+                        <td><strong>#{{ $cr['credit_request_id'] }}</strong></td>
+                        <td>{{ $cr['name'] ?? '—' }}</td>
+                        <td>{{ $cr['request_by'] ?? '—' }}</td>
                         <td>{{ $cr['status'] ?? '—' }}</td>
-                        <td>{{ $cr['created_at'] ?? '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" style="text-align: center; color: #64748b;">No credit requests found.</td></tr>
+                    <tr><td colspan="5" style="text-align: center; color: #64748b;">No credit requests found.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -403,13 +389,11 @@
             <thead>
                 <tr>
                     <th style="width: 24px;">#</th>
+                    <th>Demo Process ID</th>
                     <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Requirement</th>
-                    <th>Demo Date &amp; Time</th>
-                    <th>Created By</th>
-                    <th>Assigned By</th>
-                    <th>Sub Assigned By</th>
+                    <th>Lead</th>
+                    <th>Date</th>
+                    <th>Time</th>
                     <th>Status</th>
                 </tr>
             </thead>
@@ -417,54 +401,15 @@
                 @forelse(($demo_processes ?? []) as $i => $dp)
                     <tr>
                         <td>{{ $i + 1 }}</td>
-                        <td>{{ $dp['customer_name'] ?? '—' }}</td>
-                        <td>{{ $dp['customer_phone'] ?? '—' }}</td>
-                        <td>{{ $dp['lead_requirement_name'] ?? '—' }}</td>
-                        <td>{{ trim(($dp['demo_date'] ?? '') . ' ' . ($dp['demo_time'] ?? '')) ?: '—' }}</td>
-                        <td>{{ $dp['created_by_name'] ?? '—' }}</td>
-                        <td>{{ $dp['assigned_by_name'] ?? '—' }}</td>
-                        <td>{{ $dp['sub_assigned_by_name'] ?? '—' }}</td>
+                        <td><strong>#{{ $dp['demo_process_id'] }}</strong></td>
+                        <td>{{ $dp['customer'] ?? '—' }}</td>
+                        <td>{{ $dp['lead'] ?? '—' }}</td>
+                        <td>{{ $dp['date'] ?? '—' }}</td>
+                        <td>{{ $dp['time'] ?? '—' }}</td>
                         <td>{{ $dp['status'] ?? 'Pending' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" style="text-align: center; color: #64748b;">No demo processes found.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-
-    <!-- PAYMENTS SECTION -->
-    <div style="margin-top: 16px;">
-        <div class="section-title">PAYMENTS ({{ count($payments ?? []) }})</div>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th style="width: 24px;">#</th>
-                    <th>Customer</th>
-                    <th>Requirement</th>
-                    <th style="text-align: right;">Amount (₹)</th>
-                    <th style="text-align: right;">Tax (₹)</th>
-                    <th style="text-align: right;">Total (₹)</th>
-                    <th>Method</th>
-                    <th>Payment Date</th>
-                    <th>Created By</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse(($payments ?? []) as $i => $pay)
-                    <tr>
-                        <td>{{ $i + 1 }}</td>
-                        <td>{{ $pay['customer_name'] ?? '—' }}</td>
-                        <td>{{ $pay['lead_requirement_name'] ?? '—' }}</td>
-                        <td style="text-align: right;">{{ number_format((float) ($pay['amount'] ?? 0), 2) }}</td>
-                        <td style="text-align: right;">{{ number_format((float) ($pay['tax_amount'] ?? 0), 2) }}</td>
-                        <td style="text-align: right;"><strong>{{ number_format((float) ($pay['total_amount'] ?? 0), 2) }}</strong></td>
-                        <td>{{ $pay['payment_method'] ?? '—' }}</td>
-                        <td>{{ $pay['payment_date'] ?? '—' }}</td>
-                        <td>{{ $pay['created_by_name'] ?? '—' }}</td>
-                    </tr>
-                @empty
-                    <tr><td colspan="9" style="text-align: center; color: #64748b;">No payments found.</td></tr>
+                    <tr><td colspan="7" style="text-align: center; color: #64748b;">No demo processes found.</td></tr>
                 @endforelse
             </tbody>
         </table>

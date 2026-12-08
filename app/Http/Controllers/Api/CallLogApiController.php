@@ -1331,7 +1331,7 @@ class CallLogApiController extends Controller
     }
 
     /**
-     * Fetch Proposals, Credit Requests, Demo Processes, and Payments for call-report.
+     * Fetch Proposals, Credit Requests, and Demo Processes for call-report and PDF.
      */
     private function getCallReportModuleData(Request $request, User $currentUser, ?string $fromDate = null, ?string $toDate = null): array
     {
@@ -1342,97 +1342,62 @@ class CallLogApiController extends Controller
 
         // 1. Proposals
         $proposalQuery = Proposal::forUser($currentUser)
-            ->with(['leadRequirement:lead_requirements_id,name', 'salesManager:id,name', 'creator:id,name'])
+            ->with(['items', 'leadRequirement:lead_requirements_id,name'])
             ->when($fromDate, fn ($q) => $q->whereDate('created_at', '>=', $fromDate))
             ->when($toDate, fn ($q) => $q->whereDate('created_at', '<=', $toDate));
         if ($targetStaffId) {
             $proposalQuery->where(fn ($q) => $q->where('created_by', $targetStaffId)->orWhere('sales_manager_id', $targetStaffId));
         }
-        $proposals = $proposalQuery->orderBy('proposal_id', 'desc')->get()->map(fn ($p) => [
-            'proposal_id'           => (int) $p->proposal_id,
-            'proposal_number'       => $p->proposal_number,
-            'customer_id'           => $p->customer_id,
-            'customer_name'         => $p->customer_name,
-            'customer_type'         => $p->customer_type,
-            'customer_mobile'       => $p->customer_mobile,
-            'lead_requirement_name' => $p->lead_requirement_name ?? $p->leadRequirement?->name,
-            'sales_manager_name'    => $p->sales_manager_name ?? $p->salesManager?->name,
-            'subtotal'              => (float) $p->subtotal,
-            'total_tax'             => (float) $p->total_tax,
-            'total_amount'          => (float) $p->total_amount,
-            'status'                => $p->status,
-            'created_by_name'       => $p->creator?->name,
-            'created_at'            => $p->created_at?->format('Y-m-d H:i:s'),
-        ])->values();
+        $proposals = $proposalQuery->orderBy('proposal_id', 'desc')->get()->map(function ($p) {
+            $pkgLabels = $p->items->map(function ($item) {
+                if (!empty($item->product_package)) {
+                    return $item->product_package;
+                }
+                if (isset($item->package) && is_numeric($item->package) && (float) $item->package > 0) {
+                    return number_format((float) $item->package);
+                }
+                return null;
+            })->filter()->values()->implode(', ');
+
+            return [
+                'proposal_id'      => (int) $p->proposal_id,
+                'customer'         => $p->customer_name,
+                'product_package'  => $pkgLabels ?: '-',
+                'lead_requirement' => $p->lead_requirement_name ?? $p->leadRequirement?->name,
+                'status'           => $p->status,
+            ];
+        })->values();
 
         // 2. Credit Requests
         $creditQuery = CreditRequest::forUser($currentUser)
-            ->with(['customer:customer_id,name,mobile', 'leadSource:lead_sources_id,name', 'leadRequirement:lead_requirements_id,name', 'requester:id,name'])
+            ->with(['customer:customer_id,name', 'requester:id,name'])
             ->when($fromDate, fn ($q) => $q->whereDate('created_at', '>=', $fromDate))
             ->when($toDate, fn ($q) => $q->whereDate('created_at', '<=', $toDate));
         if ($targetStaffId) {
             $creditQuery->where('requested_by', $targetStaffId);
         }
         $creditRequests = $creditQuery->orderBy('credit_request_id', 'desc')->get()->map(fn ($cr) => [
-            'credit_request_id'     => (int) $cr->credit_request_id,
-            'customer_id'           => $cr->customer_id,
-            'customer_name'         => $cr->customer?->name,
-            'phone'                 => $cr->phone ?: $cr->customer?->mobile,
-            'lead_source_name'      => $cr->leadSource?->name,
-            'lead_requirement_name' => $cr->leadRequirement?->name,
-            'credit_amount'         => (float) $cr->credit_amount,
-            'status'                => $cr->status,
-            'requested_by_name'     => $cr->requester?->name,
-            'created_at'            => $cr->created_at?->format('Y-m-d H:i:s'),
+            'credit_request_id' => (int) $cr->credit_request_id,
+            'name'              => $cr->customer?->name,
+            'request_by'        => $cr->requester?->name,
+            'status'            => $cr->status,
         ])->values();
 
         // 3. Demo Processes
         $demoQuery = DemoProcess::forUser($currentUser)
-            ->with(['leadSource:lead_sources_id,name', 'leadRequirement:lead_requirements_id,name', 'creator:id,name', 'assignedUser:id,name', 'subAssignedUser:id,name'])
+            ->with(['leadRequirement:lead_requirements_id,name'])
             ->when($fromDate, fn ($q) => $q->whereDate('demo_date', '>=', $fromDate))
             ->when($toDate, fn ($q) => $q->whereDate('demo_date', '<=', $toDate));
         if ($targetStaffId) {
             $demoQuery->where(fn ($q) => $q->where('created_by', $targetStaffId)->orWhere('assigned_by', $targetStaffId)->orWhere('sub_assigned_by', $targetStaffId));
         }
         $demoProcesses = $demoQuery->orderBy('demo_process_id', 'desc')->get()->map(fn ($dp) => [
-            'demo_process_id'       => (int) $dp->demo_process_id,
-            'customer_name'         => $dp->customer_name,
-            'customer_phone'        => $dp->customer_phone,
-            'customer_type'         => $dp->customer_type,
-            'lead_requirement_name' => $dp->leadRequirement?->name,
-            'lead_source_name'      => $dp->leadSource?->name,
-            'demo_date'             => $dp->demo_date,
-            'demo_time'             => $dp->demo_time,
-            'status'                => $dp->status,
-            'created_by_name'       => $dp->creator?->name,
-            'assigned_by_name'      => $dp->assignedUser?->name,
-            'sub_assigned_by_name'  => $dp->subAssignedUser?->name,
-            'remarks'               => $dp->remarks,
-            'created_at'            => $dp->created_at?->format('Y-m-d H:i:s'),
-        ])->values();
-
-        // 4. Payments
-        $paymentQuery = Payment::forUser($currentUser)
-            ->with(['customer:customer_id,name,mobile', 'leadRequirement:lead_requirements_id,name', 'creator:id,name'])
-            ->when($fromDate, fn ($q) => $q->whereDate('payment_date', '>=', $fromDate))
-            ->when($toDate, fn ($q) => $q->whereDate('payment_date', '<=', $toDate));
-        if ($targetStaffId) {
-            $paymentQuery->where('created_by', $targetStaffId);
-        }
-        $payments = $paymentQuery->orderBy('payment_id', 'desc')->get()->map(fn ($pay) => [
-            'payment_id'            => (int) $pay->payment_id,
-            'customer_id'           => $pay->customer_id,
-            'customer_name'         => $pay->customer?->name,
-            'lead_requirement_name' => $pay->leadRequirement?->name,
-            'amount'                => (float) $pay->amount,
-            'tax_percentage'        => (float) $pay->tax_percentage,
-            'tax_amount'            => (float) $pay->tax_amount,
-            'total_amount'          => (float) $pay->total_amount,
-            'payment_method'        => $pay->payment_method,
-            'payment_date'          => $pay->payment_date?->format('Y-m-d'),
-            'tax_number'            => $pay->tax_number,
-            'created_by_name'       => $pay->creator?->name,
-            'created_at'            => $pay->created_at?->format('Y-m-d H:i:s'),
+            'demo_process_id' => (int) $dp->demo_process_id,
+            'customer'        => $dp->customer_name,
+            'lead'            => $dp->leadRequirement?->name,
+            'date'            => $dp->demo_date ? Carbon::parse($dp->demo_date)->format('Y-m-d') : null,
+            'time'            => $dp->demo_time,
+            'status'          => $dp->status,
         ])->values();
 
         return [
@@ -1442,8 +1407,6 @@ class CallLogApiController extends Controller
             'credit_requests'       => $creditRequests,
             'demo_processes_count'  => $demoProcesses->count(),
             'demo_processes'        => $demoProcesses,
-            'payments_count'        => $payments->count(),
-            'payments'              => $payments,
         ];
     }
 
