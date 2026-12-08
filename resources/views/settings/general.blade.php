@@ -228,7 +228,7 @@
                         </div>
 
                         <!-- WhatsApp No -->
-                        <div class="col-md-6 mb-3">
+                        <div class="col-md-12 mb-3">
                             <label for="whatsapp_no" class="form-label fw-semibold">WhatsApp No</label>
                             <div class="input-group input-group-merge">
                                 <span class="input-group-text"><i class="bx bxl-whatsapp text-success"></i></span>
@@ -237,20 +237,6 @@
                                     value="{{ old('whatsapp_no', $setting->whatsapp_no) }}" placeholder="e.g. 8610747034" />
                             </div>
                             @error('whatsapp_no')
-                                <div class="invalid-feedback d-block">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Company Helpline Number ({#cbn#}) -->
-                        <div class="col-md-6 mb-3">
-                            <label for="company_helpline" class="form-label fw-semibold">Company Helpline Number (SMS Callback)</label>
-                            <div class="input-group input-group-merge">
-                                <span class="input-group-text"><i class="bx bx-phone-call text-primary"></i></span>
-                                <input type="text" class="form-control @error('company_helpline') is-invalid @enderror"
-                                    id="company_helpline" name="company_helpline"
-                                    value="{{ old('company_helpline', $setting->company_helpline) }}" placeholder="Used for {#cbn#} in SMS templates" />
-                            </div>
-                            @error('company_helpline')
                                 <div class="invalid-feedback d-block">{{ $message }}</div>
                             @enderror
                         </div>

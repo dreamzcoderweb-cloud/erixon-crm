@@ -83,26 +83,50 @@ class PendingWork extends Model
     }
 
     /**
-     * Auto-create or finish PendingWork when a DemoProcess is assigned to a PM without sub-assignment.
+     * Auto-create PendingWork for created_by, assigned_by, and sub_assigned_by while DemoProcess is Pending,
+     * and mark all of them Finished when DemoProcess status becomes Finished.
      */
     public static function syncForDemoProcess(DemoProcess $dp): void
     {
         $prefix = 'Demo Process #' . $dp->demo_process_id . ' ';
+        $isFinished = strtolower(trim((string) ($dp->status ?? 'Pending'))) === 'finished';
 
-        if (!empty($dp->assigned_by) && empty($dp->sub_assigned_by) && $dp->status !== 'Finished') {
-            $exists = self::where('user_id', $dp->assigned_by)
-                ->where('notes', 'like', $prefix . '%')
+        if (!$isFinished) {
+            $roleMap = [];
+            if (!empty($dp->created_by)) {
+                $roleMap[(int) $dp->created_by][] = 'Created By';
+            }
+            if (!empty($dp->assigned_by)) {
+                $roleMap[(int) $dp->assigned_by][] = 'Assigned By';
+            }
+            if (!empty($dp->sub_assigned_by)) {
+                $roleMap[(int) $dp->sub_assigned_by][] = 'Sub Assigned By';
+            }
+
+            $activeUserIds = array_keys($roleMap);
+
+            // Finish any open entries for users no longer on this demo process
+            self::where('notes', 'like', $prefix . '%')
                 ->where('status', '!=', self::STATUS_FINISHED)
-                ->exists();
+                ->when(!empty($activeUserIds), fn ($q) => $q->whereNotIn('user_id', $activeUserIds))
+                ->update(['status' => self::STATUS_FINISHED]);
 
-            if (!$exists) {
-                $customerName = trim((string) ($dp->customer_name ?? 'Customer'));
-                self::create([
-                    'user_id' => $dp->assigned_by,
-                    'date'    => now()->toDateString(),
-                    'notes'   => $prefix . "({$customerName}) assigned to you - Sub-assign pending.",
-                    'status'  => self::STATUS_PENDING,
-                ]);
+            $customerName = trim((string) ($dp->customer_name ?? 'Customer'));
+            foreach ($roleMap as $userId => $roles) {
+                $exists = self::where('user_id', $userId)
+                    ->where('notes', 'like', $prefix . '%')
+                    ->where('status', '!=', self::STATUS_FINISHED)
+                    ->exists();
+
+                if (!$exists) {
+                    $roleText = implode(' / ', $roles);
+                    self::create([
+                        'user_id' => $userId,
+                        'date'    => now()->toDateString(),
+                        'notes'   => $prefix . "({$customerName}) [{$roleText}] - Demo Pending.",
+                        'status'  => self::STATUS_PENDING,
+                    ]);
+                }
             }
         } else {
             self::where('notes', 'like', $prefix . '%')

@@ -16,7 +16,6 @@ class GeneralSetting extends Model
         'proposal_logo',
         'favicon',
         'whatsapp_no',
-        'company_helpline',
         'instantalerts_api_key',
         'instantalerts_sender_id',
         'sms_auto_missed_call',

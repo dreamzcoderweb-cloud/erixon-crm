@@ -28,14 +28,17 @@ class SmsService
     ];
 
     /**
-     * Render DLT template placeholders ({#alp#} sequentially and {#cbn#} with helpline).
+     * Render DLT template placeholders ({#alp#} sequentially and {#cbn#} with staff mobile).
      */
     public static function renderTemplate(string $content, array $alpValues = [], ?string $cbn = null): string
     {
-        $helpline = trim((string) ($cbn ?? ''));
-        if ($helpline === '') {
+        $callbackNo = trim((string) ($cbn ?? ''));
+        if ($callbackNo === '') {
+            $callbackNo = trim((string) (\Illuminate\Support\Facades\Auth::user()?->mobile_number ?? ''));
+        }
+        if ($callbackNo === '') {
             $gs = GeneralSetting::getSettings();
-            $helpline = trim((string) ($gs->company_helpline ?: $gs->whatsapp_no ?: ''));
+            $callbackNo = trim((string) ($gs->whatsapp_no ?? ''));
         }
 
         $rendered = $content;
@@ -46,22 +49,19 @@ class SmsService
             }
         }
         $rendered = str_replace('{#alp#}', '', $rendered);
-        $rendered = str_replace('{#cbn#}', $helpline, $rendered);
+        $rendered = str_replace('{#cbn#}', $callbackNo, $rendered);
 
         return trim(preg_replace('/\s+/', ' ', $rendered));
     }
 
     /**
-     * Normalize mobile number for Indian SMS gateways (10 digits or 91XXXXXXXXXX).
+     * Normalize mobile number to 10 digits for InstantAlerts.in SMS gateway.
      */
     public static function normalizePhone(?string $phone): string
     {
         $digits = preg_replace('/\D+/', '', (string) $phone);
-        if (strlen($digits) > 10 && str_starts_with($digits, '91')) {
-            return $digits;
-        }
-        if (strlen($digits) === 10) {
-            return '91' . $digits;
+        if (strlen($digits) >= 10) {
+            return substr($digits, -10);
         }
         return $digits;
     }
@@ -194,11 +194,12 @@ class SmsService
             $customerName = 'Customer';
         }
 
+        $staffCbn = $callLog->user?->mobile_number;
         self::sendByTemplateName(
             templateName: 'Erixoncrm2',
             phone: $phone,
             alpValues: [$customerName],
-            cbn: null,
+            cbn: $staffCbn,
             callId: $callLog->call_id
         );
     }
@@ -223,7 +224,7 @@ class SmsService
 
             $customerName = trim((string) ($callLog->customer_name ?? 'Customer'));
             if ($customerName === '' || $customerName === 'Unknown') $customerName = 'Customer';
-            self::sendByTemplateName('Erixoncrm8', $phone, [$customerName], null, $callLog->call_id);
+            self::sendByTemplateName('Erixoncrm8', $phone, [$customerName], $callLog->user?->mobile_number, $callLog->call_id);
         }
     }
 
@@ -234,7 +235,8 @@ class SmsService
         if (empty($phone)) return;
         $name = $cust?->name ?? 'Customer';
         $req = $lead->leadRequirement?->name ?? 'our services';
-        self::sendByTemplateName('Erixoncrm1', $phone, [$name, $req]);
+        $cbn = $lead->assignedUser?->mobile_number ?? $lead->creator?->mobile_number;
+        self::sendByTemplateName('Erixoncrm1', $phone, [$name, $req], $cbn);
     }
 
     public static function sendForLeadUpdated(\App\Models\Lead $lead): void
@@ -245,7 +247,8 @@ class SmsService
         if (str_contains($stageName, 'lost') || str_contains($stageName, 'closed') || str_contains($stageName, 'not interested')) {
             $cust = $lead->customer;
             if (!empty($cust?->mobile)) {
-                self::sendByTemplateName('Erixoncrm6', $cust->mobile, [$cust->name ?? 'Customer']);
+                $cbn = $lead->assignedUser?->mobile_number ?? $lead->creator?->mobile_number;
+                self::sendByTemplateName('Erixoncrm6', $cust->mobile, [$cust->name ?? 'Customer'], $cbn);
             }
         }
     }
@@ -253,18 +256,20 @@ class SmsService
     public static function sendForProposalCreated(\App\Models\Proposal $proposal): void
     {
         if (empty($proposal->customer_mobile)) return;
-        self::sendByTemplateName('Erixoncrm3', $proposal->customer_mobile, [$proposal->customer_name ?? 'Customer']);
+        $cbn = $proposal->sales_manager_mobile ?: $proposal->salesManager?->mobile_number ?: $proposal->creator?->mobile_number;
+        self::sendByTemplateName('Erixoncrm3', $proposal->customer_mobile, [$proposal->customer_name ?? 'Customer'], $cbn);
     }
 
     public static function sendForDemoCreated(\App\Models\DemoProcess $dp): void
     {
         if (empty($dp->customer_phone)) return;
         $dateStr = $dp->demo_date ? \Carbon\Carbon::parse($dp->demo_date)->format('d-m-Y') : '';
+        $cbn = $dp->subAssignedUser?->mobile_number ?? $dp->assignedUser?->mobile_number ?? $dp->creator?->mobile_number;
         self::sendByTemplateName('Erixoncrm10', $dp->customer_phone, [
             $dp->customer_name ?? 'Customer',
             $dateStr,
             (string) ($dp->demo_time ?? ''),
-        ]);
+        ], $cbn);
     }
 
     public static function sendForFollowupCreated(\App\Models\Followup $fu): void
@@ -273,11 +278,12 @@ class SmsService
         $phone = $cust?->mobile ?? null;
         if (empty($phone)) return;
         $name = $cust?->name ?? 'Customer';
+        $cbn = $fu->forwardedTo?->mobile_number ?? $fu->creator?->mobile_number;
         if (!empty($fu->next_followup_date)) {
             $dt = \Carbon\Carbon::parse($fu->next_followup_date)->format('d-m-Y');
-            self::sendByTemplateName('Erixoncrm12', $phone, [$name, $dt]);
+            self::sendByTemplateName('Erixoncrm12', $phone, [$name, $dt], $cbn);
         } else {
-            self::sendByTemplateName('Erixoncrm7', $phone, [$name]);
+            self::sendByTemplateName('Erixoncrm7', $phone, [$name], $cbn);
         }
     }
 
@@ -287,7 +293,8 @@ class SmsService
         $phone = $cust?->mobile ?? null;
         if (empty($phone)) return;
         $amt = 'Rs. ' . number_format((float) $payment->total_amount, 2);
-        self::sendByTemplateName('Erixoncrm17', $phone, [$cust?->name ?? 'Customer', $amt]);
+        $cbn = $payment->creator?->mobile_number;
+        self::sendByTemplateName('Erixoncrm17', $phone, [$cust?->name ?? 'Customer', $amt], $cbn);
     }
 
     public static function sendForCreditRequestUpdated(\App\Models\CreditRequest $cr): void
@@ -296,11 +303,12 @@ class SmsService
             $cust = $cr->customer;
             $phone = $cr->phone ?: $cust?->mobile;
             if (empty($phone)) return;
+            $cbn = $cr->requester?->mobile_number;
             self::sendByTemplateName('Erixoncrm18', $phone, [
                 $cust?->name ?? 'Customer',
                 'Credit Request',
                 'Credit Added',
-            ]);
+            ], $cbn);
         }
     }
 }

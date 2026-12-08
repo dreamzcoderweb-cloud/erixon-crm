@@ -25,7 +25,6 @@ class GeneralSettingController extends Controller
             'proposal_logo' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,svg', 'max:2048'],
             'favicon'       => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,svg,ico,cur', 'max:2048'],
             'whatsapp_no'             => ['nullable', 'string', 'max:20'],
-            'company_helpline'        => ['nullable', 'string', 'max:30'],
             'instantalerts_api_key'   => ['nullable', 'string', 'max:255'],
             'instantalerts_sender_id' => ['nullable', 'string', 'max:30'],
             'sms_auto_missed_call'    => ['nullable'],
@@ -36,7 +35,6 @@ class GeneralSettingController extends Controller
         $setting->company_name = $validated['company_name'];
         $setting->proposal_company_name = $validated['proposal_company_name'] ?? null;
         $setting->whatsapp_no = $validated['whatsapp_no'] ?? null;
-        $setting->company_helpline = $validated['company_helpline'] ?? null;
         $setting->instantalerts_api_key = $validated['instantalerts_api_key'] ?? null;
         $setting->instantalerts_sender_id = $validated['instantalerts_sender_id'] ?? null;
         $setting->sms_auto_missed_call = ($request->has('sms_auto_missed_call') && in_array($request->input('sms_auto_missed_call'), [1, '1', true, 'true', 'on'], true));
