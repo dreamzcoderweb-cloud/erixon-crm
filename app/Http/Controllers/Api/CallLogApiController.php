@@ -170,6 +170,7 @@ class CallLogApiController extends Controller
             'next_followup_date' => ['nullable'],
             'followup_type' => ['nullable', 'string', 'max:50'],
             'remarks' => ['nullable', 'string'],
+            'remark' => ['nullable', 'string'],
             'forward_to' => ['nullable'],
             'followup_status' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'string', 'max:100'],
@@ -400,7 +401,7 @@ class CallLogApiController extends Controller
         $status = ($rawCallStatus !== '' && strtolower($rawCallStatus) !== 'null') ? $rawCallStatus : 'Answered';
         $rawCallType = trim((string) ($request->input('call_type') ?? ''));
         $callType = ($rawCallType !== '' && strtolower($rawCallType) !== 'null') ? $rawCallType : 'Outbound';
-        $notes = $request->input('notes');
+        $notes = $request->input('notes') ?? $request->input('remarks') ?? $request->input('remark');
 
         $resolvedOrg = User::resolveValidBranchesAndTeams(null, null, $currentUser);
         $primaryBranchId = $resolvedOrg['primary_branch_id'];
@@ -773,6 +774,7 @@ class CallLogApiController extends Controller
             'followup_date' => $followupDateFormatted,
             'status' => $log->call_status,
             'notes' => $log->notes,
+            'remarks' => $log->notes,
             'recording_file' => $recordingFile ? basename($recordingFile) : null,
             'recording_path' => $recordingFile,
             'recording_url' => $recordingUrl,
@@ -1242,6 +1244,7 @@ class CallLogApiController extends Controller
                 'lead_id' => $log->lead_id ? (int) $log->lead_id : null,
                 'lead_title' => $log->lead ? $log->lead->lead_title : null,
                 'notes' => $log->notes,
+            'remarks' => $log->notes,
                 'pending_work_notes' => $pwNotesText,
                 'daily_learning_notes' => $dlNotesText,
                 'recording_file' => $recordingFile ? basename($recordingFile) : null,
@@ -1709,6 +1712,7 @@ class CallLogApiController extends Controller
                 'status' => $displayStatus,
                 'staff_name' => $log->user ? $log->user->name : 'Staff',
                 'notes' => $log->notes,
+            'remarks' => $log->notes,
                 'pending_work_notes' => $pwNotesText,
                 'daily_learning_notes' => $dlNotesText,
             ];

@@ -105,6 +105,15 @@ $(document).ready(function () {
                 render: statusBadge
             },
             {
+                data: 'notes',
+                render: function (data, type) {
+                    if (type !== 'display') return data || '';
+                    if (!data) return '<span class="text-muted">-</span>';
+                    const safe = $('<div>').text(data).html();
+                    return `<span class="text-wrap" style="max-width: 220px; display: inline-block;">${safe}</span>`;
+                }
+            },
+            {
                 data: null,
                 orderable: false,
                 render: function (data, type, row) {

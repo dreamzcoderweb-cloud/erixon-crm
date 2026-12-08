@@ -190,6 +190,7 @@
                                                     <th>Status</th>
                                                     <th>Duration</th>
                                                     <th>Lead / Context</th>
+                                                    <th>Remarks</th>
                                                     <th>Recording</th>
                                                 </tr>
                                             </thead>

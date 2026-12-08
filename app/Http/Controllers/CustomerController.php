@@ -483,6 +483,8 @@ class CustomerController extends Controller
                 'call_status'      => ucfirst($cl->call_status ?? 'Answered'),
                 'duration'         => $cl->duration ?: '00:00',
                 'lead_title'       => $cl->lead?->lead_title,
+                'notes'            => $cl->notes,
+                'remarks'          => $cl->notes,
                 'call_date'        => $time ? Carbon::parse($time)->format('d-m-Y h:i A') : '-',
                 'time_ago'         => $time ? Carbon::parse($time)->diffForHumans() : '-',
                 'recording_url'    => $cl->recording_url,

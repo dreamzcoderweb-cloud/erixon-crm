@@ -1054,6 +1054,7 @@ $(document).ready(function () {
                             <td>${statusBadge}</td>
                             <td><span class="badge bg-light text-dark border"><i class="bx bx-time-five me-1"></i>${call.duration}</span></td>
                             <td><small class="text-muted">${call.lead_title || '-'}</small></td>
+                            <td><small class="text-wrap d-inline-block" style="max-width: 220px;">${$('<div>').text(call.notes || call.remarks || '-').html()}</small></td>
                             <td>${recPlayer}</td>
                         </tr>
                     `;

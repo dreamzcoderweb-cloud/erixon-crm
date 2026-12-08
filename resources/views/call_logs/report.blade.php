@@ -158,6 +158,7 @@
                             <th>Type</th>
                             <th>Duration</th>
                             <th>Status</th>
+                            <th>Remarks</th>
                             <th>Recording</th>
                             <th>Call Date</th>
                         </tr>
