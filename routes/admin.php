@@ -634,7 +634,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::post('credit-requests/approve-admin/{id}', [\App\Http\Controllers\CreditRequestController::class, 'approveAdmin'])
         ->middleware('permission:credit-requests.approve_admin');
     Route::post('credit-requests/approve-support/{id}', [\App\Http\Controllers\CreditRequestController::class, 'approveSupport'])
-        ->middleware('permission:credit-requests.approve_support');
+        ->middleware('role_or_permission:Super Admin|Admin|support1|Support1|credit-requests.approve_support');
     Route::post('credit-requests/reject/{id}', [\App\Http\Controllers\CreditRequestController::class, 'reject'])
         ->middleware('permission:credit-requests.approve_admin');
     Route::delete('credit-requests/delete/{id}', [\App\Http\Controllers\CreditRequestController::class, 'destroy'])

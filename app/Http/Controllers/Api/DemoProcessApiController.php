@@ -328,8 +328,8 @@ class DemoProcessApiController extends Controller
             ], 422);
         }
 
-        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? $payload['demo_date'];
-        $demoTimeStr = substr(trim((string) $payload['demo_time']), 0, 20);
+        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? ($payload['demo_date'] ?? null);
+        $demoTimeStr = substr(trim((string) ($payload['demo_time'] ?? '')), 0, 20);
 
         // Validate slot conflict (within 1 hour)
         $conflictingDemo = DemoProcess::findConflictingSlot($demoDateYmd, $demoTimeStr);
@@ -372,11 +372,11 @@ class DemoProcessApiController extends Controller
         try {
             $demoProcess = DemoProcess::create([
                 'customer_name'       => trim((string) $payload['customer_name']),
-                'customer_phone'      => trim((string) $payload['customer_phone']),
+                'customer_phone'      => trim((string) ($payload['customer_phone'] ?? '')),
                 'lead_requirement_id' => $leadReqId,
                 'lead_source_id'      => !empty($payload['lead_source_id']) ? (int) $payload['lead_source_id'] : null,
-                'demo_date'           => $demoDateYmd,
-                'demo_time'           => $demoTimeStr,
+                'demo_date'           => $demoDateYmd ?: now()->toDateString(),
+                'demo_time'           => $demoTimeStr ?: now()->format('H:i'),
                 'customer_type'       => $payload['customer_type'] ?? null,
                 'created_by'          => $currentUser->id,
                 'assigned_by'         => !empty($payload['assigned_by']) ? (int) $payload['assigned_by'] : null,
@@ -506,8 +506,8 @@ class DemoProcessApiController extends Controller
             ], 422);
         }
 
-        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? $payload['demo_date'];
-        $demoTimeStr = substr(trim((string) $payload['demo_time']), 0, 20);
+        $demoDateYmd = $this->parseDateYmd($payload['demo_date'] ?? null) ?? ($payload['demo_date'] ?? null);
+        $demoTimeStr = substr(trim((string) ($payload['demo_time'] ?? '')), 0, 20);
 
         // Validate slot conflict (within 1 hour), excluding current demo
         $conflictingDemo = DemoProcess::findConflictingSlot($demoDateYmd, $demoTimeStr, (int) $id);
@@ -541,11 +541,11 @@ class DemoProcessApiController extends Controller
         try {
             $demoProcess->update([
                 'customer_name'       => trim((string) $payload['customer_name']),
-                'customer_phone'      => trim((string) $payload['customer_phone']),
+                'customer_phone'      => trim((string) ($payload['customer_phone'] ?? $demoProcess->customer_phone ?? '')),
                 'lead_requirement_id' => !empty($payload['lead_requirement_id']) ? (int) $payload['lead_requirement_id'] : null,
                 'lead_source_id'      => !empty($payload['lead_source_id']) ? (int) $payload['lead_source_id'] : null,
-                'demo_date'           => $demoDateYmd,
-                'demo_time'           => $demoTimeStr,
+                'demo_date'           => $demoDateYmd ?: $demoProcess->demo_date,
+                'demo_time'           => $demoTimeStr ?: $demoProcess->demo_time,
                 'customer_type'       => $payload['customer_type'] ?? null,
                 'assigned_by'         => !empty($payload['assigned_by']) ? (int) $payload['assigned_by'] : null,
                 'sub_assigned_by'     => $isSalesTeam ? $demoProcess->sub_assigned_by : (!empty($payload['sub_assigned_by']) ? (int) $payload['sub_assigned_by'] : null),

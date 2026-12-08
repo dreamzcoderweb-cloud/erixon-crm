@@ -287,6 +287,8 @@ class FollowupController extends Controller
             }
         }
 
+        $validated['followup_type'] = $validated['followup_type'] ?? 'Call';
+        $validated['followup_status'] = $validated['followup_status'] ?? 'Pending';
         if ($validated['followup_type'] !== 'Call') {
             $validated['duration'] = null;
         }
@@ -385,6 +387,8 @@ class FollowupController extends Controller
             }
         }
 
+        $validated['followup_type'] = $validated['followup_type'] ?? 'Call';
+        $validated['followup_status'] = $validated['followup_status'] ?? 'Pending';
         if ($validated['followup_type'] !== 'Call') {
             $validated['duration'] = null;
         }

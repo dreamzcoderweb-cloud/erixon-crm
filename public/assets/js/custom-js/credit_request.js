@@ -33,6 +33,7 @@ $(document).ready(function () {
             if (type !== 'display') return status;
             if (status === 'Pending Accountant / HR Approval' || status === 'Pending Admin Approval' || status === 'Pending Accountant / HR') return '<span class="badge bg-warning">Pending Accountant / HR Approval</span>';
             if (status === 'Forwarded to Product Manager' || status === 'Forwarded to Support') return '<span class="badge bg-info">Forwarded to Product Manager</span>';
+            if (status === 'Forwarded to Support1') return '<span class="badge bg-primary">Forwarded to Support1</span>';
             if (status === 'Credit Added') return '<span class="badge bg-success">Credit Added</span>';
             return '<span class="badge bg-danger">' + status + '</span>';
         },
@@ -136,7 +137,15 @@ $(document).ready(function () {
                 `;
             }
 
-            if (row.status === 'Pending Accountant / HR Approval' || row.status === 'Pending Admin Approval' || row.status === 'Forwarded to Product Manager' || row.status === 'Forwarded to Support') {
+            if (row.status === 'Forwarded to Support1') {
+                menuItems += `
+                    <a class="dropdown-item support-approve-btn text-success" href="javascript:void(0);" data-id="${row.credit_request_id}">
+                        <i class="bx bx-check-double me-1"></i> Support1 Approval
+                    </a>
+                `;
+            }
+
+            if (row.status === 'Pending Accountant / HR Approval' || row.status === 'Pending Admin Approval' || row.status === 'Forwarded to Product Manager' || row.status === 'Forwarded to Support' || row.status === 'Forwarded to Support1') {
                 menuItems += `
                     <a class="dropdown-item btn-edit-credit text-primary" href="javascript:void(0);" data-id="${row.credit_request_id}">
                         <i class="bx bx-edit me-1"></i> Edit

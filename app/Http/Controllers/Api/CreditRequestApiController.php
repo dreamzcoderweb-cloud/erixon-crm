@@ -134,6 +134,7 @@ class CreditRequestApiController extends Controller
                 'status_options'    => [
                     'Pending Accountant / HR Approval',
                     'Forwarded to Product Manager',
+                    'Forwarded to Support1',
                     'Credit Added',
                     'Rejected',
                 ],
@@ -480,7 +481,7 @@ class CreditRequestApiController extends Controller
                 'customer_id'         => (int) $validated['customer_id'],
                 'lead_source_id'      => !empty($validated['lead_source_id']) ? (int) $validated['lead_source_id'] : null,
                 'lead_requirement_id' => !empty($validated['lead_requirement_id']) ? (int) $validated['lead_requirement_id'] : null,
-                'credit_amount'       => $validated['credit_amount'],
+                'credit_amount'       => $validated['credit_amount'] ?? 0,
                 'is_estimate'         => $isEstimate,
                 'phone'               => !empty($validated['phone']) ? $validated['phone'] : ($customer->mobile ?? null),
                 'email'               => !empty($validated['email']) ? $validated['email'] : ($customer->email ?? null),
@@ -899,19 +900,20 @@ class CreditRequestApiController extends Controller
 
         $isAuthorized = $currentUser->isAdmin()
             || $currentUser->isSuperAdmin()
-            || $currentUser->hasRole(['Product Manager', 'product manager', 'Product-Manager', 'product-manager', 'support', 'Support'])
+            || $currentUser->hasRole(['Product Manager', 'product manager', 'Product-Manager', 'product-manager', 'support', 'Support', 'support1', 'Support1', 'Support 1'])
             || $currentUser->can('credit-requests.approve_support');
 
         if (!$isAuthorized) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Unauthorized action. Product Manager or Support Team permission required.',
+                'message' => 'Unauthorized action. Product Manager, Support, or Support1 permission required.',
             ], 403);
         }
 
+        $forwardedToSupport1 = false;
         try {
-            $creditRequest = DB::transaction(function () use ($id, $currentUser, $request) {
-                $locked = CreditRequest::where('credit_request_id', $id)->lockForUpdate()->first();
+            $creditRequest = DB::transaction(function () use ($id, $currentUser, $request, &$forwardedToSupport1) {
+                $locked = CreditRequest::with('leadRequirement')->where('credit_request_id', $id)->lockForUpdate()->first();
                 if (!$locked) {
                     return null;
                 }
@@ -919,11 +921,31 @@ class CreditRequestApiController extends Controller
                     throw new \RuntimeException("Credit request is already '{$locked->status}' and cannot be credited.");
                 }
 
-                $locked->status              = 'Credit Added';
-                $locked->support_approved_by = $currentUser->id;
-                $locked->support_approved_at = now();
-                $locked->support_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
-                $locked->save();
+                $isSupport1Stage = ($locked->status === 'Forwarded to Support1');
+                if ($isSupport1Stage) {
+                    if (!$currentUser->isAdmin() && !$currentUser->isSuperAdmin() && !$currentUser->hasRole(['support1', 'Support1', 'Support 1'])) {
+                        throw new \RuntimeException('Unauthorized action. Support1 role is required for final approval.');
+                    }
+                    $locked->status               = 'Credit Added';
+                    $locked->support1_approved_by = $currentUser->id;
+                    $locked->support1_approved_at = now();
+                    $locked->support1_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
+                    $locked->save();
+                } elseif ($locked->requiresSupport1Approval()) {
+                    $locked->status              = 'Forwarded to Support1';
+                    $locked->support_approved_by = $currentUser->id;
+                    $locked->support_approved_at = now();
+                    $locked->support_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
+                    $locked->save();
+                    $forwardedToSupport1 = true;
+                    return $locked;
+                } else {
+                    $locked->status              = 'Credit Added';
+                    $locked->support_approved_by = $currentUser->id;
+                    $locked->support_approved_at = now();
+                    $locked->support_remarks     = $request->input('support_remarks') ?? $request->input('remarks');
+                    $locked->save();
+                }
 
                 $customer = Customer::where('customer_id', $locked->customer_id)->lockForUpdate()->first();
                 if ($customer) {
@@ -951,6 +973,14 @@ class CreditRequestApiController extends Controller
                 'status'  => false,
                 'message' => 'Credit request not found.',
             ], 404);
+        }
+
+        if ($forwardedToSupport1) {
+            return response()->json([
+                'status'  => true,
+                'message' => 'Product Manager approved. Forwarded to Support1 for final approval.',
+                'data'    => $creditRequest->fresh(),
+            ]);
         }
 
         // Dispatch notifications to Product Manager, Admin, and Requester

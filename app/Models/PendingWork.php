@@ -136,15 +136,24 @@ class PendingWork extends Model
     }
 
     /**
-     * Auto-create or finish PendingWork for Accountant & HR designation/role users
-     * when a CreditRequest is in 'Pending Accountant / HR Approval' status.
+     * Auto-create or finish PendingWork across CreditRequest stages:
+     * 1) 'Pending Accountant / HR Approval' -> Pending for HR / Accountant staff
+     * 2) 'Forwarded to Product Manager' / 'Approved by Admin & Forwarded to Support Team' -> Finish HR stage & Pending for Product Manager
+     * 3) 'Credit Added' / 'Rejected' / others -> Finish all open entries
      */
     public static function syncForCreditRequest(CreditRequest $cr): void
     {
         $prefix = 'Credit Request #' . $cr->credit_request_id . ' ';
         $status = trim((string) $cr->status);
+        $statusLower = strtolower($status);
+        $customerName = $cr->customer?->name ?? ('Customer #' . $cr->customer_id);
+        $amount = number_format((float) $cr->credit_amount, 2);
 
         if ($status === 'Pending Accountant / HR Approval') {
+            self::where('notes', 'like', $prefix . '%Forwarded to Product Manager%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+
             $targetUsers = User::where('status', 1)
                 ->where(function ($q) {
                     $q->whereRaw('LOWER(COALESCE(designation, "")) LIKE ?', ['%account%'])
@@ -156,12 +165,9 @@ class PendingWork extends Model
                 })
                 ->get(['id']);
 
-            $customerName = $cr->customer?->name ?? ('Customer #' . $cr->customer_id);
-            $amount = number_format((float) $cr->credit_amount, 2);
-
             foreach ($targetUsers as $targetUser) {
                 $exists = self::where('user_id', $targetUser->id)
-                    ->where('notes', 'like', $prefix . '%')
+                    ->where('notes', 'like', $prefix . '%Pending Accountant / HR Approval%')
                     ->where('status', '!=', self::STATUS_FINISHED)
                     ->exists();
 
@@ -170,6 +176,71 @@ class PendingWork extends Model
                         'user_id' => $targetUser->id,
                         'date'    => now()->toDateString(),
                         'notes'   => $prefix . "({$customerName} - ₹{$amount}) - Pending Accountant / HR Approval.",
+                        'status'  => self::STATUS_PENDING,
+                    ]);
+                }
+            }
+        } elseif ($statusLower === 'forwarded to support1') {
+            // Finish HR & Product Manager stage pending works
+            self::where('notes', 'like', $prefix . '%Pending Accountant / HR Approval%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+            self::where('notes', 'like', $prefix . '%Forwarded to Product Manager%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+
+            $support1Users = User::where('status', 1)
+                ->whereHas('roles', function ($rq) {
+                    $rq->whereRaw('LOWER(name) IN (?, ?)', ['support1', 'support 1']);
+                })
+                ->get(['id']);
+
+            foreach ($support1Users as $s1User) {
+                $exists = self::where('user_id', $s1User->id)
+                    ->where('notes', 'like', $prefix . '%Forwarded to Support1%')
+                    ->where('status', '!=', self::STATUS_FINISHED)
+                    ->exists();
+
+                if (!$exists) {
+                    self::create([
+                        'user_id' => $s1User->id,
+                        'date'    => now()->toDateString(),
+                        'notes'   => $prefix . "({$customerName} - ₹{$amount}) - Forwarded to Support1.",
+                        'status'  => self::STATUS_PENDING,
+                    ]);
+                }
+            }
+        } elseif (
+            str_contains($statusLower, 'forwarded to product manager')
+            || str_contains($statusLower, 'forwarded to support')
+        ) {
+            // Finish HR/Accountant stage pending works
+            self::where('notes', 'like', $prefix . '%Pending Accountant / HR Approval%')
+                ->where('status', '!=', self::STATUS_FINISHED)
+                ->update(['status' => self::STATUS_FINISHED]);
+
+            $pmUsers = User::where('status', 1)
+                ->where(function ($q) {
+                    $q->whereRaw('LOWER(COALESCE(designation, "")) LIKE ?', ['%product manager%'])
+                      ->orWhereRaw('LOWER(COALESCE(designation, "")) LIKE ?', ['%product-manager%'])
+                      ->orWhereHas('roles', function ($rq) {
+                          $rq->whereRaw('LOWER(name) LIKE ?', ['%product manager%'])
+                             ->orWhereRaw('LOWER(name) LIKE ?', ['%product-manager%']);
+                      });
+                })
+                ->get(['id']);
+
+            foreach ($pmUsers as $pmUser) {
+                $exists = self::where('user_id', $pmUser->id)
+                    ->where('notes', 'like', $prefix . '%Forwarded to Product Manager%')
+                    ->where('status', '!=', self::STATUS_FINISHED)
+                    ->exists();
+
+                if (!$exists) {
+                    self::create([
+                        'user_id' => $pmUser->id,
+                        'date'    => now()->toDateString(),
+                        'notes'   => $prefix . "({$customerName} - ₹{$amount}) - Forwarded to Product Manager.",
                         'status'  => self::STATUS_PENDING,
                     ]);
                 }

@@ -16,7 +16,12 @@ class LeadRequirement extends Model
     protected $fillable = [
         'name',
         'pricing_type',
+        'requires_support1_approval',
         'status',
+    ];
+
+    protected $casts = [
+        'requires_support1_approval' => 'boolean',
     ];
 
     public function leads()

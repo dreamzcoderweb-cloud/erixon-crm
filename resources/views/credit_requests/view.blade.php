@@ -99,6 +99,7 @@
                                 <option value="">-- All Statuses --</option>
                                 <option value="Pending Accountant / HR Approval">Pending Accountant / HR Approval</option>
                                 <option value="Forwarded to Product Manager">Forwarded to Product Manager</option>
+                                <option value="Forwarded to Support1">Forwarded to Support1</option>
                                 <option value="Credit Added">Credit Added</option>
                                 <option value="Rejected">Rejected</option>
                             </select>

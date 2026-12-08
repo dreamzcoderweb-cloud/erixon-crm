@@ -41,8 +41,9 @@ class LeadRequirementController extends Controller
 
         return [
             'name'                      => ['required', 'string', 'max:255', $uniqueRule],
-            'pricing_type'              => ['nullable', 'in:slab,fixed,custom'],
-            'status'                    => ['required', 'in:0,1'],
+            'pricing_type'               => ['nullable', 'in:slab,fixed,custom'],
+            'requires_support1_approval' => ['nullable'],
+            'status'                     => ['required', 'in:0,1'],
             'prices'                    => ['nullable', 'array'],
             'prices.*.customer_type'    => ['nullable', 'in:all,user,reseller'],
             'prices.*.package_name'     => ['nullable', 'string', 'max:255'],
@@ -63,9 +64,10 @@ class LeadRequirementController extends Controller
         return DB::transaction(function () use ($validated, $request) {
             $pricingType = $validated['pricing_type'] ?? 'slab';
             $requirement = LeadRequirement::create([
-                'name'         => $validated['name'],
-                'pricing_type' => $pricingType,
-                'status'       => $validated['status'],
+                'name'                       => $validated['name'],
+                'pricing_type'               => $pricingType,
+                'requires_support1_approval' => $request->boolean('requires_support1_approval'),
+                'status'                     => $validated['status'],
             ]);
 
             $this->syncPrices($requirement, $request->input('prices', []));
@@ -109,9 +111,10 @@ class LeadRequirementController extends Controller
         return DB::transaction(function () use ($requirement, $validated, $request) {
             $pricingType = $validated['pricing_type'] ?? ($requirement->pricing_type ?: 'slab');
             $requirement->update([
-                'name'         => $validated['name'],
-                'pricing_type' => $pricingType,
-                'status'       => $validated['status'],
+                'name'                       => $validated['name'],
+                'pricing_type'               => $pricingType,
+                'requires_support1_approval' => $request->boolean('requires_support1_approval'),
+                'status'                     => $validated['status'],
             ]);
 
             $this->syncPrices($requirement, $request->input('prices', []));

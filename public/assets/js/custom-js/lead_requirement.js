@@ -401,6 +401,7 @@ $(document).ready(function () {
                     $('#edit_requirement_name').val(requirement.name);
                     $('#edit_requirement_pricing_type').val(pricingType);
                     $('#edit_requirement_status').val(requirement.status);
+                    $('#edit_requires_support1_approval').prop('checked', !!requirement.requires_support1_approval);
 
                     let $tbody = form.find('.price-slabs-tbody');
                     $tbody.empty();

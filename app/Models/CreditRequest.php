@@ -29,6 +29,9 @@ class CreditRequest extends Model
         'support_approved_by',
         'support_approved_at',
         'support_remarks',
+        'support1_approved_by',
+        'support1_approved_at',
+        'support1_remarks',
         'requested_by',
         'custom_fields',
     ];
@@ -38,6 +41,7 @@ class CreditRequest extends Model
         'is_estimate'       => 'boolean',
         'admin_approved_at' => 'datetime',
         'support_approved_at' => 'datetime',
+        'support1_approved_at' => 'datetime',
         'custom_fields'     => 'array',
     ];
 
@@ -71,6 +75,20 @@ class CreditRequest extends Model
         return $this->belongsTo(User::class, 'support_approved_by', 'id');
     }
 
+    public function support1Approver()
+    {
+        return $this->belongsTo(User::class, 'support1_approved_by', 'id');
+    }
+
+    /**
+     * Whether this Credit Request requires extra Support1 approval after Product Manager
+     * (configured dynamically on the LeadRequirement record).
+     */
+    public function requiresSupport1Approval(): bool
+    {
+        return (bool) ($this->leadRequirement?->requires_support1_approval ?? false);
+    }
+
     public function requester()
     {
         return $this->belongsTo(User::class, 'requested_by', 'id');
@@ -90,8 +108,25 @@ class CreditRequest extends Model
         }
 
         $userId = $user->id;
+        $isPm = $user->hasRole(['Product Manager', 'product manager', 'Product-Manager', 'product-manager']);
+        $isSupport1 = $user->hasRole(['support1', 'Support1']);
+        $isHr = $user->hasRole(['HR Accounts Manager'])
+            || str_contains(strtolower((string) ($user->designation ?? '')), 'hr')
+            || str_contains(strtolower((string) ($user->designation ?? '')), 'account');
 
-        return $query->where('requested_by', $userId);
+        return $query->where(function ($q) use ($userId, $isPm, $isSupport1, $isHr) {
+            $q->where('requested_by', $userId);
+            if ($isHr) {
+                $q->orWhere('status', 'Pending Accountant / HR Approval');
+            }
+            if ($isPm) {
+                $q->orWhereIn('status', ['Forwarded to Product Manager', 'Forwarded to Support', 'Forwarded to Support1']);
+            }
+            if ($isSupport1) {
+                $q->orWhere('status', 'Forwarded to Support1')
+                  ->orWhere('support1_approved_by', $userId);
+            }
+        });
     }
 
     protected static function booted(): void

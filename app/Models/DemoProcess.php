@@ -116,7 +116,7 @@ class DemoProcess extends Model
      * @param int|null $excludeId
      * @return DemoProcess|null
      */
-    public static function findConflictingSlot(string $demoDate, string $demoTime, ?int $excludeId = null): ?self
+    public static function findConflictingSlot(?string $demoDate, ?string $demoTime, ?int $excludeId = null): ?self
     {
         if (empty($demoDate) || empty($demoTime)) {
             return null;

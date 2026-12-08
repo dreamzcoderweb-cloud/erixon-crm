@@ -108,6 +108,14 @@
                                 </select>
                                 <div class="invalid-feedback"></div>
                             </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="requires_support1_approval" id="add_requires_support1_approval" value="1">
+                                    <label class="form-check-label fw-semibold" for="add_requires_support1_approval">
+                                        Requires Support1 Approval (Credit Request) <small class="text-muted fw-normal">— Forward to Support1 after Product Manager approval</small>
+                                    </label>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Custom Quote Notice -->
@@ -204,6 +212,14 @@
                                     <option value="0">Inactive</option>
                                 </select>
                                 <div class="invalid-feedback"></div>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="requires_support1_approval" id="edit_requires_support1_approval" value="1">
+                                    <label class="form-check-label fw-semibold" for="edit_requires_support1_approval">
+                                        Requires Support1 Approval (Credit Request) <small class="text-muted fw-normal">— Forward to Support1 after Product Manager approval</small>
+                                    </label>
+                                </div>
                             </div>
                         </div>
 

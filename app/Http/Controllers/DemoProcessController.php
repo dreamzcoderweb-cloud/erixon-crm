@@ -307,11 +307,11 @@ class DemoProcessController extends Controller
 
         $demoProcess = DemoProcess::create([
             'customer_name'       => $request->input('customer_name'),
-            'customer_phone'      => $request->input('customer_phone'),
+            'customer_phone'      => $request->input('customer_phone') ?? '',
             'lead_requirement_id' => $leadReqId,
             'lead_source_id'      => $request->filled('lead_source_id') ? $request->input('lead_source_id') : null,
-            'demo_date'           => $request->input('demo_date'),
-            'demo_time'           => $request->input('demo_time'),
+            'demo_date'           => $request->input('demo_date') ?: now()->toDateString(),
+            'demo_time'           => $request->input('demo_time') ?: now()->format('H:i'),
             'customer_type'       => $request->input('customer_type'),
             'created_by'          => $user->id,
             'assigned_by'         => $request->filled('assigned_by') ? $request->input('assigned_by') : null,
@@ -447,11 +447,11 @@ class DemoProcessController extends Controller
 
         $demoProcess->update([
             'customer_name'       => $request->input('customer_name'),
-            'customer_phone'      => $request->input('customer_phone'),
+            'customer_phone'      => $request->input('customer_phone') ?? ($demoProcess->customer_phone ?? ''),
             'lead_requirement_id' => $request->filled('lead_requirement_id') ? $request->input('lead_requirement_id') : null,
             'lead_source_id'      => $request->filled('lead_source_id') ? $request->input('lead_source_id') : null,
-            'demo_date'           => $request->input('demo_date'),
-            'demo_time'           => $request->input('demo_time'),
+            'demo_date'           => $request->input('demo_date') ?: $demoProcess->demo_date,
+            'demo_time'           => $request->input('demo_time') ?: $demoProcess->demo_time,
             'customer_type'       => $request->input('customer_type'),
             'assigned_by'         => $request->filled('assigned_by') ? $request->input('assigned_by') : null,
             'sub_assigned_by'     => $isSalesTeam ? $demoProcess->sub_assigned_by : ($request->filled('sub_assigned_by') ? $request->input('sub_assigned_by') : null),

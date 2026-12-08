@@ -236,7 +236,7 @@ class CreditRequestController extends Controller
             'customer_id'         => $validated['customer_id'],
             'lead_source_id'      => $validated['lead_source_id'] ?? null,
             'lead_requirement_id' => $validated['lead_requirement_id'] ?? null,
-            'credit_amount'       => $validated['credit_amount'],
+            'credit_amount'       => $validated['credit_amount'] ?? 0,
             'is_estimate'         => !empty($validated['is_estimate']) ? true : false,
             'phone'               => $validated['phone'] ?? $customer->mobile ?? null,
             'email'               => $validated['email'] ?? $customer->email ?? null,
@@ -368,7 +368,7 @@ class CreditRequestController extends Controller
             'customer_id'         => $validated['customer_id'],
             'lead_source_id'      => $validated['lead_source_id'] ?? null,
             'lead_requirement_id' => $validated['lead_requirement_id'] ?? null,
-            'credit_amount'       => $validated['credit_amount'],
+            'credit_amount'       => $validated['credit_amount'] ?? 0,
             'is_estimate'         => !empty($validated['is_estimate']) ? true : false,
             'phone'               => $validated['phone'] ?? $customer->mobile ?? null,
             'email'               => $validated['email'] ?? $customer->email ?? null,
@@ -461,24 +461,72 @@ class CreditRequestController extends Controller
     public function approveSupport(Request $request, $id)
     {
         $user = Auth::user();
-        if (!$user->hasRole(['Super Admin', 'Admin', 'super admin', 'super-admin']) && !$user->can('credit-requests.approve_support')) {
-            return response()->json(['status' => false, 'message' => 'Unauthorized action. Support Team permission required.'], 403);
-        }
-
-        $creditRequest = CreditRequest::find($id);
+        $creditRequest = CreditRequest::with('leadRequirement')->find($id);
         if (!$creditRequest) {
             return response()->json(['status' => false, 'message' => 'Credit request not found.'], 404);
+        }
+
+        $isSupport1Stage = ($creditRequest->status === 'Forwarded to Support1');
+        $hasPerm = $user->hasRole(['Super Admin', 'Admin', 'super admin', 'super-admin'])
+            || ($isSupport1Stage && $user->hasRole(['support1', 'Support1', 'Support 1']))
+            || (!$isSupport1Stage && $user->can('credit-requests.approve_support'));
+
+        if (!$hasPerm) {
+            return response()->json([
+                'status'  => false,
+                'message' => $isSupport1Stage
+                    ? 'Unauthorized action. Support1 role permission required.'
+                    : 'Unauthorized action. Product Manager / Support permission required.',
+            ], 403);
         }
 
         if ($creditRequest->status === 'Credit Added') {
             return response()->json(['status' => false, 'message' => 'Credit has already been added for this request.'], 422);
         }
 
-        $creditRequest->status              = 'Credit Added';
-        $creditRequest->support_approved_by = Auth::id();
-        $creditRequest->support_approved_at = now();
-        $creditRequest->support_remarks     = $request->input('support_remarks');
-        $creditRequest->save();
+        // If Product Manager approves a DataBase / Web requirement, forward to Support1 first
+        if (!$isSupport1Stage && $creditRequest->requiresSupport1Approval()) {
+            $creditRequest->status              = 'Forwarded to Support1';
+            $creditRequest->support_approved_by = Auth::id();
+            $creditRequest->support_approved_at = now();
+            $creditRequest->support_remarks     = $request->input('support_remarks');
+            $creditRequest->save();
+
+            $support1Users = User::where('status', 1)
+                ->whereHas('roles', fn ($q) => $q->whereRaw('LOWER(name) IN (?, ?)', ['support1', 'support 1']))
+                ->get();
+            $amount = number_format((float) $creditRequest->credit_amount, 2);
+            $customerName = $creditRequest->username ?? ($creditRequest->customer->name ?? 'Customer');
+
+            foreach ($support1Users as $s1User) {
+                $this->sendPushNotification(
+                    $s1User,
+                    'Credit Request Forwarded to Support1',
+                    "Product Manager approved credit request of ₹{$amount} for {$customerName}. Support1 approval is required.",
+                    ['credit_request_id' => $creditRequest->credit_request_id, 'id' => $creditRequest->credit_request_id, 'status' => $creditRequest->status, 'type' => 'credit_request']
+                );
+            }
+
+            return response()->json([
+                'status'  => true,
+                'message' => 'Product Manager approved. Forwarded to Support1 for final approval.',
+                'data'    => $creditRequest,
+            ]);
+        }
+
+        if ($isSupport1Stage) {
+            $creditRequest->status               = 'Credit Added';
+            $creditRequest->support1_approved_by = Auth::id();
+            $creditRequest->support1_approved_at = now();
+            $creditRequest->support1_remarks     = $request->input('support_remarks');
+            $creditRequest->save();
+        } else {
+            $creditRequest->status              = 'Credit Added';
+            $creditRequest->support_approved_by = Auth::id();
+            $creditRequest->support_approved_at = now();
+            $creditRequest->support_remarks     = $request->input('support_remarks');
+            $creditRequest->save();
+        }
 
         // Add credit amount to Customer balance
         $customer = Customer::find($creditRequest->customer_id);
