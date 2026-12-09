@@ -1080,6 +1080,22 @@ class CallLogApiController extends Controller
             $filteredQuery->where('call_type', $request->input('call_type'));
         }
 
+        // Call category filter (customer / staff)
+        if ($request->filled('call_category') && strtolower($request->input('call_category')) !== 'all') {
+            $cat = strtolower(trim((string) $request->input('call_category')));
+            if (in_array($cat, ['customer', 'staff'], true)) {
+                $filteredQuery->where('call_category', $cat);
+            }
+        }
+
+        // Customer filter
+        if ($request->filled('customer_id')) {
+            $cleanCustId = preg_replace('/\D/', '', (string) $request->input('customer_id'));
+            if (!empty($cleanCustId) && (int) $cleanCustId > 0) {
+                $filteredQuery->where('customer_id', (int) $cleanCustId);
+            }
+        }
+
         // Search filter
         if ($request->filled('search')) {
             $s = trim($request->input('search'));
@@ -1091,7 +1107,7 @@ class CallLogApiController extends Controller
         }
 
         $callLogs = $filteredQuery
-            ->with(['customer', 'lead', 'recording', 'user'])
+            ->with(['customer', 'lead', 'recording', 'user', 'toUser'])
             ->orderBy('call_id', 'DESC')
             ->get();
 
@@ -1263,8 +1279,15 @@ class CallLogApiController extends Controller
             ];
         })->values();
 
-        // Format Call Details items for mobile UI cards
-        $callDetails = $callLogs->map(function ($log) use ($pendingWorksByStaffAndDate, $pendingWorksByDate, $dailyLearningsByStaffAndDate, $dailyLearningsByDate) {
+        // Paginate call_details only (keep calls_count & summary based on full filtered dataset)
+        $totalCallsCount = $callLogs->count();
+        $page = max(1, (int) $request->input('page', 1));
+        $perPage = max(1, min(100, (int) $request->input('per_page', 10)));
+        $lastPage = max(1, (int) ceil($totalCallsCount / $perPage));
+        $paginatedCallLogs = $callLogs->slice(($page - 1) * $perPage, $perPage)->values();
+
+        // Format Call Details items for mobile UI cards (without duplicate pending_work_notes / daily_learning_notes)
+        $callDetails = $paginatedCallLogs->map(function ($log) {
             $statusLower = strtolower(trim($log->call_status ?? ''));
             $isAnswered = in_array($statusLower, ['answered', 'completed']);
             $isBusy = in_array($statusLower, ['busy', 'line busy']);
@@ -1300,17 +1323,6 @@ class CallLogApiController extends Controller
             $startTime = $log->call_start_time ? $log->call_start_time->copy()->setTimezone($tz) : null;
             $createdAt = $log->created_at ? $log->created_at->copy()->setTimezone($tz) : null;
             $primaryTime = $startTime ?: $createdAt;
-            $callDateYmd = $primaryTime ? $primaryTime->format('Y-m-d') : null;
-
-            $staffId = $log->user_id ?? 0;
-            $staffDateKey = $staffId . '_' . $callDateYmd;
-            $pwNotesList = $pendingWorksByStaffAndDate[$staffDateKey]
-                ?? ($pendingWorksByDate[$callDateYmd] ?? []);
-            $pwNotesText = !empty($pwNotesList) ? implode("\n", array_unique($pwNotesList)) : null;
-
-            $dlNotesList = $dailyLearningsByStaffAndDate[$staffDateKey]
-                ?? ($dailyLearningsByDate[$callDateYmd] ?? []);
-            $dlNotesText = !empty($dlNotesList) ? implode("\n", array_unique($dlNotesList)) : null;
 
             return [
                 'call_id' => (int) $log->call_id,
@@ -1323,14 +1335,17 @@ class CallLogApiController extends Controller
                 'status' => $displayStatus,
                 'status_color' => $statusColor,
                 'call_type' => $callType,
+                'call_category' => $log->call_category ?? 'customer',
                 'call_direction' => $callDirection,
                 'duration' => $log->duration ?? '00:00',
                 'lead_id' => $log->lead_id ? (int) $log->lead_id : null,
                 'lead_title' => $log->lead ? $log->lead->lead_title : null,
+                'staff_id' => $log->user_id ? (int) $log->user_id : null,
+                'staff_name' => $log->user ? $log->user->name : null,
+                'to_user_id' => $log->to_user_id ? (int) $log->to_user_id : null,
+                'to_user_name' => $log->toUser ? $log->toUser->name : null,
                 'notes' => $log->notes,
-            'remarks' => $log->notes,
-                'pending_work_notes' => $pwNotesText,
-                'daily_learning_notes' => $dlNotesText,
+                'remarks' => $log->notes,
                 'recording_file' => $recordingFile ? basename($recordingFile) : null,
                 'recording_url' => $recordingUrl,
             ];
@@ -1403,7 +1418,14 @@ class CallLogApiController extends Controller
                         ],
                     ],
                 ],
-                'calls_count' => $callDetails->count(),
+                'calls_count' => $totalCallsCount,
+                'pagination' => [
+                    'current_page'   => $page,
+                    'per_page'       => $perPage,
+                    'total'          => $totalCallsCount,
+                    'last_page'      => $lastPage,
+                    'has_more_pages' => $page < $lastPage,
+                ],
                 'call_details' => $callDetails,
                 ...$this->getCallReportModuleData($request, $currentUser, $fromDate, $toDate),
             ],
