@@ -24,8 +24,10 @@ class CallLog extends Model
         'followup_code',
         'followup_date',
         'user_id',
+        'to_user_id',
         'phone',
         'call_type',
+        'call_category',
         'call_source',
         'duration',
         'call_start_time',
@@ -68,6 +70,11 @@ class CallLog extends Model
         return $this->belongsTo(User::class, 'user_id', 'id');
     }
 
+    public function toUser()
+    {
+        return $this->belongsTo(User::class, 'to_user_id', 'id');
+    }
+
     public function recording()
     {
         return $this->belongsTo(CallRecording::class, 'recording_id', 'call_id');
@@ -104,6 +111,7 @@ class CallLog extends Model
             if (!empty($branchIds)) {
                 return $query->where(function ($q) use ($branchIds, $userId) {
                     $q->where('call_logs.user_id', $userId)
+                      ->orWhere('call_logs.to_user_id', $userId)
                       ->orWhereHas('user', function ($uq) use ($branchIds) {
                           $uq->whereIn('users.branch_id', $branchIds)
                              ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
@@ -126,6 +134,7 @@ class CallLog extends Model
             if (!empty($teamIds)) {
                 return $query->where(function ($q) use ($teamIds, $userId) {
                     $q->where('call_logs.user_id', $userId)
+                      ->orWhere('call_logs.to_user_id', $userId)
                       ->orWhereHas('user', function ($uq) use ($teamIds) {
                           $uq->whereIn('users.team_id', $teamIds)
                              ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
@@ -142,8 +151,11 @@ class CallLog extends Model
             }
         }
 
-        // Staff scope: strictly only calls made/logged by the current staff user
-        return $query->where('call_logs.user_id', $userId);
+        // Staff scope: calls made/logged by or received from another staff by the current user
+        return $query->where(function ($q) use ($userId) {
+            $q->where('call_logs.user_id', $userId)
+              ->orWhere('call_logs.to_user_id', $userId);
+        });
     }
 
     /**

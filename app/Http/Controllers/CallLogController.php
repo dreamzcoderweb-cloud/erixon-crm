@@ -29,7 +29,15 @@ class CallLogController extends Controller
         $query = CallLog::forUser(Auth::user())->with($this->relations());
 
         if ($request->filled('user_id')) {
-            $query->where('user_id', $request->input('user_id'));
+            $uid = $request->input('user_id');
+            $query->where(fn ($q) => $q->where('user_id', $uid)->orWhere('to_user_id', $uid));
+        }
+
+        if ($request->filled('call_category')) {
+            $cat = strtolower(trim((string) $request->input('call_category')));
+            if (in_array($cat, ['customer', 'staff'], true)) {
+                $query->where('call_category', $cat);
+            }
         }
 
         if ($request->filled('lead_id')) {
@@ -101,6 +109,25 @@ class CallLogController extends Controller
         if (empty($validated['user_id'])) {
             $validated['user_id'] = Auth::id();
         }
+
+        if (!empty($validated['to_user_id'])) {
+            $validated['call_category'] = 'staff';
+        } elseif (empty($validated['lead_id']) && !empty($validated['phone'])) {
+            $digitsOnly = preg_replace('/\D/', '', $validated['phone']);
+            $last10 = strlen($digitsOnly) >= 10 ? substr($digitsOnly, -10) : '';
+            if ($last10 !== '') {
+                $matchedStaff = User::where('id', '!=', $validated['user_id'])
+                    ->where('status', 1)
+                    ->whereRaw("REPLACE(REPLACE(REPLACE(COALESCE(mobile_number, ''), ' ', ''), '-', ''), '+', '') LIKE ?", ["%{$last10}%"])
+                    ->first();
+                if ($matchedStaff) {
+                    $validated['to_user_id'] = $matchedStaff->id;
+                    $validated['call_category'] = 'staff';
+                    $validated['customer_name'] = $matchedStaff->name;
+                }
+            }
+        }
+        $validated['call_category'] = $validated['call_category'] ?? 'customer';
 
         $log = CallLog::create($validated);
 
@@ -209,6 +236,7 @@ class CallLogController extends Controller
             'lead:lead_id,lead_title,customer_id',
             'lead.customer:customer_id,name',
             'user:id,name,email',
+            'toUser:id,name,email,mobile_number',
             'recording:call_id,lead_id,duration,recording_file',
         ];
     }
@@ -216,14 +244,16 @@ class CallLogController extends Controller
     private function validateCallLog(Request $request): array
     {
         return $request->validate([
-            'lead_id'      => ['nullable', 'exists:leads,lead_id'],
-            'user_id'      => ['nullable', 'exists:users,id'],
-            'phone'        => ['required', 'string', 'max:30'],
-            'call_type'    => ['required', 'string', 'max:50'],
-            'duration'     => ['nullable', 'string', 'max:100'],
-            'call_status'  => ['required', 'string', 'max:100'],
-            'recording_id' => ['nullable', 'exists:call_recordings,call_id'],
-            'created_at'   => ['nullable', 'date'],
+            'lead_id'       => ['nullable', 'exists:leads,lead_id'],
+            'user_id'       => ['nullable', 'exists:users,id'],
+            'to_user_id'    => ['nullable', 'exists:users,id'],
+            'call_category' => ['nullable', 'in:customer,staff'],
+            'phone'         => ['required', 'string', 'max:30'],
+            'call_type'     => ['required', 'string', 'max:50'],
+            'duration'      => ['nullable', 'string', 'max:100'],
+            'call_status'   => ['required', 'string', 'max:100'],
+            'recording_id'  => ['nullable', 'exists:call_recordings,call_id'],
+            'created_at'    => ['nullable', 'date'],
         ]);
     }
 
@@ -239,11 +269,26 @@ class CallLogController extends Controller
         $query = CallLog::forUser($user);
 
         if ($request->filled('user_id')) {
-            $query->where('user_id', $request->input('user_id'));
+            $uid = $request->input('user_id');
+            $query->where(fn ($q) => $q->where('user_id', $uid)->orWhere('to_user_id', $uid));
+        }
+
+        if ($request->filled('call_category')) {
+            $cat = strtolower(trim((string) $request->input('call_category')));
+            if (in_array($cat, ['customer', 'staff'], true)) {
+                $query->where('call_category', $cat);
+            }
         }
 
         if ($request->filled('lead_id')) {
             $query->where('lead_id', $request->input('lead_id'));
+        }
+
+        if ($request->filled('call_category')) {
+            $cat = strtolower(trim((string) $request->input('call_category')));
+            if (in_array($cat, ['customer', 'staff'], true)) {
+                $query->where('call_category', $cat);
+            }
         }
 
         if ($request->filled('call_type')) {

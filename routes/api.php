@@ -140,6 +140,7 @@ Route::prefix('v1')->group(function () {
         Route::get('calls/summary', [CallLogApiController::class, 'totalCallsSummary']);
         Route::get('call-report/pdf', [CallLogApiController::class, 'exportPdf']);
         Route::get('call-report', [CallLogApiController::class, 'report']);
+        Route::get('call-logs/staff-directory', [CallLogApiController::class, 'staffDirectory']);
         Route::get('call-logs', [CallLogApiController::class, 'index']);
         Route::post('call-logs', [CallLogApiController::class, 'store']);
         Route::get('call-logs/{id}', [CallLogApiController::class, 'show']);

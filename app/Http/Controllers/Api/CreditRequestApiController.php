@@ -44,29 +44,22 @@ class CreditRequestApiController extends Controller
             return $this->permissionDeniedResponse('Credit Request module');
         }
 
-        // Active Sale Closed Customers list (resolve stage dynamically so fresh/re-seeded DBs work)
-        $saleClosedStageIds = LeadStage::whereRaw("LOWER(name) LIKE '%sale%' AND LOWER(name) LIKE '%close%'")
-            ->pluck('lead_stage_id')
-            ->all();
-
-        $customerQuery = Customer::query();
+        // Active Customers list (from Customer & Lead access scope, without Sale Closed restriction)
+        $customerQuery = Customer::query()->where('status', 1);
         if ($currentUser && !$currentUser->isAdmin() && !$currentUser->isSuperAdmin()) {
-            $customerQuery->forUser($currentUser);
-        }
-        $customerQuery->where('status', 1);
-        if (!empty($saleClosedStageIds)) {
-            $customerQuery->where(function ($q) use ($saleClosedStageIds) {
-                $q->whereIn('lead_stage_id', $saleClosedStageIds)
-                  ->orWhereHas('leads', function ($lq) use ($saleClosedStageIds) {
-                      $lq->whereIn('lead_stage_id', $saleClosedStageIds);
-                  });
+            $leadCustomerIds = Lead::forUser($currentUser)->whereNotNull('customer_id')->pluck('customer_id')->all();
+            $customerQuery->where(function ($q) use ($currentUser, $leadCustomerIds) {
+                $q->forUser($currentUser);
+                if (!empty($leadCustomerIds)) {
+                    $q->orWhereIn('customer_id', $leadCustomerIds);
+                }
             });
         }
 
         $customers = $customerQuery
             ->orderBy('name', 'asc')
             ->get(['customer_id', 'name', 'mobile', 'email', 'credit_balance', 'lead_stage_id'])
-            ->map(function ($c) use ($saleClosedStageIds) {
+            ->map(function ($c) {
                 $phoneSuffix = !empty($c->mobile) ? " ({$c->mobile})" : "";
                 return [
                     'id'             => (int) $c->customer_id,
@@ -75,7 +68,7 @@ class CreditRequestApiController extends Controller
                     'name'           => $c->name,
                     'mobile'         => $c->mobile,
                     'email'          => $c->email,
-                    'lead_stage_id'  => $c->lead_stage_id ? (int) $c->lead_stage_id : ($saleClosedStageIds[0] ?? null),
+                    'lead_stage_id'  => $c->lead_stage_id ? (int) $c->lead_stage_id : null,
                     'credit_balance' => (float) ($c->credit_balance ?? 0),
                     'label'          => $c->name . $phoneSuffix,
                 ];

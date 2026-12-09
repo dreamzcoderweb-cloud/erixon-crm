@@ -46,7 +46,15 @@ class CallLogApiController extends Controller
         }
 
         $query = CallLog::forUser($currentUser)
-            ->with(['customer', 'followup', 'lead', 'user', 'recording']);
+            ->with(['customer', 'followup', 'lead', 'user', 'toUser', 'recording']);
+
+        // Filter by call_category (customer / staff)
+        if ($request->filled('call_category')) {
+            $cat = strtolower(trim((string) $request->input('call_category')));
+            if (in_array($cat, ['customer', 'staff'], true)) {
+                $query->where('call_category', $cat);
+            }
+        }
 
         // Filter by phone number
         if ($request->filled('phone_number') || $request->filled('phone')) {
@@ -386,6 +394,40 @@ class CallLogApiController extends Controller
             }
         }
 
+        // 4b. Detect Staff-to-Staff call (explicit to_user_id / receiver_id, or matching another staff's mobile_number)
+        $toUserId = null;
+        $callCategory = strtolower(trim((string) $request->input('call_category', '')));
+        $explicitToUserId = $request->input('to_user_id') ?? $request->input('receiver_id');
+        if (!empty($explicitToUserId) && is_numeric($explicitToUserId)) {
+            $targetStaff = User::find((int) $explicitToUserId);
+            if ($targetStaff) {
+                $toUserId = (int) $targetStaff->id;
+                $callCategory = 'staff';
+                if (empty($customerName)) {
+                    $customerName = $targetStaff->name;
+                }
+            }
+        } elseif (empty($leadId) && empty($customerId) && !empty($phoneNumber)) {
+            $digitsOnly = preg_replace('/\D/', '', $phoneNumber);
+            $last10 = strlen($digitsOnly) >= 10 ? substr($digitsOnly, -10) : '';
+            if ($last10 !== '') {
+                $matchedStaff = User::where('id', '!=', $currentUser->id)
+                    ->where('status', 1)
+                    ->whereRaw("REPLACE(REPLACE(REPLACE(COALESCE(mobile_number, ''), ' ', ''), '-', ''), '+', '') LIKE ?", ["%{$last10}%"])
+                    ->first();
+                if ($matchedStaff) {
+                    $toUserId = (int) $matchedStaff->id;
+                    $callCategory = 'staff';
+                    if (empty($customerName)) {
+                        $customerName = $matchedStaff->name;
+                    }
+                }
+            }
+        }
+        if (!in_array($callCategory, ['customer', 'staff'], true)) {
+            $callCategory = $toUserId ? 'staff' : 'customer';
+        }
+
         // 5. Auto-resolve Followup ID from lead_id if followup_id was not explicitly sent
         if (empty($followupId) && !empty($leadId)) {
             $leadFollowup = Followup::where('lead_id', $leadId)
@@ -466,9 +508,11 @@ class CallLogApiController extends Controller
                 $callSource,
                 $startTime,
                 $endTime,
-                $status
+                $status,
+                $toUserId,
+                $callCategory
             ) {
-                if (!empty($parsedFollowupDateTime)) {
+                if ($callCategory !== 'staff' && !empty($parsedFollowupDateTime)) {
                     if (empty($leadId)) {
                         if (!empty($customerId)) {
                             $custLead = Lead::where('customer_id', $customerId)->orderBy('lead_id', 'desc')->first();
@@ -656,6 +700,7 @@ class CallLogApiController extends Controller
 
                 return CallLog::create([
                     'user_id'         => $currentUser->id,
+                    'to_user_id'      => $toUserId,
                     'lead_id'         => $leadId,
                     'customer_id'     => $customerId,
                     'customer_code'   => $customerCode ?? (!empty($customerId) ? "CUST_{$customerId}" : null),
@@ -665,6 +710,7 @@ class CallLogApiController extends Controller
                     'followup_date'   => $followupDate,
                     'phone'           => $safePhone,
                     'call_type'       => $callType,
+                    'call_category'   => $callCategory,
                     'call_source'     => $callSource,
                     'duration'        => $duration,
                     'call_start_time' => $startTime,
@@ -783,6 +829,7 @@ class CallLogApiController extends Controller
             'recording_path' => $recordingFile,
             'recording_url' => $recordingUrl,
             'call_type' => $log->call_type,
+            'call_category' => $log->call_category ?? 'customer',
             'call_source' => $log->call_source ?? 'direct',
             'created_at' => $createdAt ? $createdAt->format('Y-m-d H:i:s') : null,
             'call_time' => $primaryTime ? $primaryTime->format('g:i A') : '',
@@ -790,7 +837,40 @@ class CallLogApiController extends Controller
             'call_date_time' => $primaryTime ? $primaryTime->format('d M Y, h:i A') : '',
             'staff_id' => $log->user_id,
             'staff_name' => $log->user ? $log->user->name : null,
+            'to_user_id' => $log->to_user_id ? (int) $log->to_user_id : null,
+            'to_user_name' => $log->toUser ? $log->toUser->name : null,
         ];
+    }
+
+    /**
+     * Get active staff directory for Staff-to-Staff calling.
+     * GET /api/v1/call-logs/staff-directory
+     */
+    public function staffDirectory(Request $request): JsonResponse
+    {
+        $currentUser = $request->user() ?? Auth::user() ?? auth('sanctum')->user();
+        if (!$currentUser) {
+            return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
+        }
+
+        $staff = User::where('status', 1)
+            ->where('id', '!=', $currentUser->id)
+            ->orderBy('name', 'asc')
+            ->get(['id', 'name', 'email', 'mobile_number', 'designation'])
+            ->map(fn ($u) => [
+                'id'            => (int) $u->id,
+                'name'          => $u->name,
+                'email'         => $u->email,
+                'mobile_number' => $u->mobile_number,
+                'designation'   => $u->designation,
+            ])
+            ->values();
+
+        return response()->json([
+            'status'  => true,
+            'message' => 'Staff directory fetched successfully.',
+            'data'    => $staff,
+        ]);
     }
 
     /**

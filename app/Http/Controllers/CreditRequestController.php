@@ -30,17 +30,14 @@ class CreditRequestController extends Controller
         $data['leads']            = Lead::forUser($user)->with('customer')->orderBy('lead_id', 'DESC')->get();
         $data['leadSources']      = LeadSource::where('status', 1)->orderBy('lead_sources_id')->get();
         $data['leadRequirements'] = LeadRequirement::where('status', 1)->orderBy('name')->get();
-        $saleClosedStageIds = LeadStage::whereRaw("LOWER(name) LIKE '%sale%' AND LOWER(name) LIKE '%close%'")
-            ->pluck('lead_stage_id')
-            ->all();
-
-        $customerQuery = Customer::forUser($user)->where('status', 1);
-        if (!empty($saleClosedStageIds)) {
-            $customerQuery->where(function ($q) use ($saleClosedStageIds) {
-                $q->whereIn('lead_stage_id', $saleClosedStageIds)
-                  ->orWhereHas('leads', function ($lq) use ($saleClosedStageIds) {
-                      $lq->whereIn('lead_stage_id', $saleClosedStageIds);
-                  });
+        $leadCustomerIds = Lead::forUser($user)->whereNotNull('customer_id')->pluck('customer_id')->all();
+        $customerQuery = Customer::where('status', 1);
+        if ($user && !$user->isAdmin() && !$user->isSuperAdmin()) {
+            $customerQuery->where(function ($q) use ($user, $leadCustomerIds) {
+                $q->forUser($user);
+                if (!empty($leadCustomerIds)) {
+                    $q->orWhereIn('customer_id', $leadCustomerIds);
+                }
             });
         }
 

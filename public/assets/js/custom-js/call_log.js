@@ -8,6 +8,12 @@ $(document).ready(function () {
     });
 
     function leadMarkup(row, type) {
+        if (row.call_category === 'staff' || row.to_user) {
+            let receiverName = row.to_user ? row.to_user.name : (row.customer_name || 'Staff');
+            let receiverEmail = row.to_user ? (row.to_user.email || '') : '';
+            if (type !== 'display') return 'Staff: ' + receiverName;
+            return `<div><span class="badge bg-label-info me-1">Staff Call</span><strong>${receiverName}</strong>${receiverEmail ? `<br><small class="text-muted">${receiverEmail}</small>` : ''}</div>`;
+        }
         let title = row.lead ? row.lead.lead_title : 'N/A';
         let customerName = row.lead && row.lead.customer ? row.lead.customer.name : '';
         if (type !== 'display') return title + ' ' + customerName;
@@ -229,6 +235,7 @@ $(document).ready(function () {
                     d.user_id = $('#call_log_list_filter_user_id').val();
                     d.lead_id = $('#call_log_list_filter_lead_id').val();
                     d.customer_id = $('#call_log_list_filter_customer_id').val();
+                    d.call_category = $('#call_log_list_filter_category').val();
                 },
                 dataSrc: 'data'
             },

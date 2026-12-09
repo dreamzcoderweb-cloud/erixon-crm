@@ -113,6 +113,16 @@
                             </select>
                         </div>
 
+                        <!-- Call Category Filter -->
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Call Category</label>
+                            <select name="call_category" id="call_log_list_filter_category" class="form-select form-select-sm">
+                                <option value="">-- All Calls --</option>
+                                <option value="customer">Customer Calls</option>
+                                <option value="staff">Staff-to-Staff Calls</option>
+                            </select>
+                        </div>
+
                         <!-- Action Buttons -->
                         <div class="col-md-3">
                             <div class="d-flex gap-2">

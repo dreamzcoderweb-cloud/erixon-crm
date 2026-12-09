@@ -206,6 +206,10 @@ class SmsService
 
     public static function sendCallOutcomeSms(CallLog $callLog): void
     {
+        if (($callLog->call_category ?? 'customer') === 'staff' || !empty($callLog->to_user_id)) {
+            return;
+        }
+
         $statusLower = strtolower(trim((string) ($callLog->call_status ?? '')));
         if (in_array($statusLower, self::MISSED_CALL_STATUSES, true)) {
             self::sendMissedCallSms($callLog);
