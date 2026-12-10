@@ -31,7 +31,7 @@ class CoordinationController extends Controller
     {
         $request = $request ?? request();
         $user = Auth::user();
-        $query = Coordination::forUser($user);
+        $query = Coordination::visibleToAllStaff($user);
 
         if ($request->filled('created_by')) {
             $query->where(function ($q) use ($request) {
@@ -332,7 +332,7 @@ class CoordinationController extends Controller
     public function toggleJoinStatus(Request $request, $id)
     {
         $user = Auth::user();
-        $coordination = Coordination::forUser($user)->find($id);
+        $coordination = Coordination::visibleToAllStaff($user)->find($id);
 
         if (!$coordination) {
             return response()->json([

@@ -85,40 +85,19 @@ class CoordinationApiController extends Controller
             return $this->permissionDeniedResponse('Coordination module');
         }
 
-        $query = Coordination::query();
-
-        // 1. Scoping rule: By default, ONLY return the logged-in staff's coordinations (staff_id or created_by)
+        $query = Coordination::visibleToAllStaff($currentUser);
         $scope = strtolower(trim((string)($request->input('scope') ?? $request->input('type') ?? '')));
 
-        if ($currentUser->isAdmin() || $currentUser->isSuperAdmin()) {
-            if ($request->filled('created_by') || $request->filled('staff_id')) {
-                $filterStaffId = $request->input('created_by') ?? $request->input('staff_id');
-                $query->where(function ($q) use ($filterStaffId) {
-                    $q->where('staff_id', $filterStaffId)
-                      ->orWhere('created_by', $filterStaffId);
-                });
-            } elseif ($request->boolean('all', false) || $scope === 'all') {
-                // Return all coordinations for admin only when explicitly requested
-            } else {
-                // Default in API: strictly the logged-in user's coordinations
-                $query->where(function ($q) use ($currentUser) {
-                    $q->where('staff_id', $currentUser->id)
-                      ->orWhere('created_by', $currentUser->id);
-                });
-            }
-        } else {
-            // Normal Staff: strictly only their own coordination
-            if ($scope === 'joined') {
-                $query->whereHas('joiningStaff', function ($jq) use ($currentUser) {
-                    $jq->where('users.id', $currentUser->id);
-                });
-            } else {
-                // Default: ONLY the logged-in staff's coordination
-                $query->where(function ($q) use ($currentUser) {
-                    $q->where('staff_id', $currentUser->id)
-                      ->orWhere('created_by', $currentUser->id);
-                });
-            }
+        if ($scope === 'joined') {
+            $query->whereHas('joiningStaff', function ($jq) use ($currentUser) {
+                $jq->where('users.id', $currentUser->id);
+            });
+        } elseif ($request->filled('created_by') || $request->filled('staff_id')) {
+            $filterStaffId = $request->input('created_by') ?? $request->input('staff_id');
+            $query->where(function ($q) use ($filterStaffId) {
+                $q->where('staff_id', $filterStaffId)
+                  ->orWhere('created_by', $filterStaffId);
+            });
         }
 
         // Date filters (matching web CoordinationController)
@@ -299,7 +278,7 @@ class CoordinationApiController extends Controller
             return $this->permissionDeniedResponse('view Coordination');
         }
 
-        $coordination = Coordination::forUser($currentUser)
+        $coordination = Coordination::visibleToAllStaff($currentUser)
             ->with(['staff:id,name,email,profile_image', 'creator:id,name,email', 'joiningStaff:id,name,email,profile_image'])
             ->find($id);
 
@@ -440,7 +419,7 @@ class CoordinationApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $coordination = Coordination::forUser($currentUser)->find($id);
+        $coordination = Coordination::visibleToAllStaff($currentUser)->find($id);
         if (!$coordination) {
             return response()->json(['status' => false, 'message' => 'Coordination record not found or access denied.'], 404);
         }

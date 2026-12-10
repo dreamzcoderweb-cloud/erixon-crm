@@ -56,6 +56,18 @@ class Coordination extends Model
     }
 
     /**
+     * Scope coordination records visible to any authenticated staff member.
+     */
+    public function scopeVisibleToAllStaff($query, $user)
+    {
+        if (!$user) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query;
+    }
+
+    /**
      * Scope for filtering records accessible by a specific user
      */
     public function scopeForUser($query, $user)
