@@ -227,35 +227,47 @@ class Customer extends Authenticatable
             return $query;
         }
 
-        // Branch Manager scope: sees all customers in their branch(es)
-        if ($user->isBranchManager()) {
-            $branchIds = $user->accessibleBranchIds();
-            if (!empty($branchIds)) {
-                return $query->where(function ($q) use ($branchIds) {
-                    $q->whereIn('customers.branch_id', $branchIds)
-                      ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+        return $query->where(function ($visibilityQuery) use ($user) {
+            if ($user->isSalesTeam()) {
+                $visibilityQuery->whereHas('creator.roles', function ($roleQuery) {
+                    $roleQuery->whereRaw('LOWER(roles.name) = ?', ['sales team']);
                 });
+            } else {
+                $visibilityQuery->whereNotNull('customers.created_by');
             }
-        }
 
-        // Team Leader scope: sees all customers in their team(s)
-        if ($user->isTeamLeader()) {
-            $teamIds = $user->accessibleTeamIds();
-            if (!empty($teamIds)) {
-                return $query->where(function ($q) use ($teamIds) {
-                    $q->whereIn('customers.team_id', $teamIds)
-                      ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+            $visibilityQuery->orWhere(function ($existingScope) use ($user) {
+                if ($user->isBranchManager()) {
+                    $branchIds = $user->accessibleBranchIds();
+                    if (!empty($branchIds)) {
+                        $existingScope->where(function ($q) use ($branchIds) {
+                            $q->whereIn('customers.branch_id', $branchIds)
+                                ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
+                        });
+
+                        return;
+                    }
+                }
+
+                if ($user->isTeamLeader()) {
+                    $teamIds = $user->accessibleTeamIds();
+                    if (!empty($teamIds)) {
+                        $existingScope->where(function ($q) use ($teamIds) {
+                            $q->whereIn('customers.team_id', $teamIds)
+                                ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
+                        });
+
+                        return;
+                    }
+                }
+
+                $userId = $user->id;
+                $existingScope->where(function ($q) use ($userId) {
+                    $q->where('customers.created_by', $userId)
+                        ->orWhere('customers.owner_by', $userId)
+                        ->orWhere('customers.assign_by', $userId);
                 });
-            }
-        }
-
-        // Staff scope: own customers (created, owned, or assigned)
-        $userId = $user->id;
-
-        return $query->where(function ($q) use ($userId) {
-            $q->where('customers.created_by', $userId)
-              ->orWhere('customers.owner_by', $userId)
-              ->orWhere('customers.assign_by', $userId);
+            });
         });
     }
 

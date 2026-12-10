@@ -357,6 +357,16 @@ class User extends Authenticatable
     }
 
     /**
+     * Check if user has the Sales Team role.
+     */
+    public function isSalesTeam(): bool
+    {
+        return $this->getRoleNames()->contains(function ($roleName) {
+            return strtolower(trim($roleName)) === 'sales team';
+        });
+    }
+
+    /**
      * Check if user is eligible to check out based on required answered calls (min 50 answered calls per day mandatory ONLY for Sales Manager role).
      * Super Admin, Admin, and all other staff roles are exempt and can always check out freely.
      */

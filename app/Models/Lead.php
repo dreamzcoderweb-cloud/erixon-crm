@@ -157,44 +157,56 @@ class Lead extends Model
             return $query;
         }
 
-        // Branch Manager scope: sees all leads in their branch(es) + own created/assigned leads
-        if ($user->isBranchManager()) {
-            $branchIds = $user->accessibleBranchIds();
-            if (!empty($branchIds)) {
-                $userId = $user->id;
-                return $query->where(function ($q) use ($branchIds, $userId) {
-                    $q->whereIn('leads.branch_id', $branchIds)
-                      ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds))
-                      ->orWhere('leads.assigned_to', $userId)
-                      ->orWhere('leads.created_by', $userId);
+        return $query->where(function ($visibilityQuery) use ($user) {
+            if ($user->isSalesTeam()) {
+                $visibilityQuery->whereHas('creator.roles', function ($roleQuery) {
+                    $roleQuery->whereRaw('LOWER(roles.name) = ?', ['sales team']);
                 });
+            } else {
+                $visibilityQuery->whereNotNull('leads.created_by');
             }
-        }
 
-        // Team Leader scope: sees all leads in their team(s) + own created/assigned leads
-        if ($user->isTeamLeader()) {
-            $teamIds = $user->accessibleTeamIds();
-            if (!empty($teamIds)) {
+            $visibilityQuery->orWhere(function ($existingScope) use ($user) {
+                if ($user->isBranchManager()) {
+                    $branchIds = $user->accessibleBranchIds();
+                    if (!empty($branchIds)) {
+                        $userId = $user->id;
+                        $existingScope->where(function ($q) use ($branchIds, $userId) {
+                            $q->whereIn('leads.branch_id', $branchIds)
+                                ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds))
+                                ->orWhere('leads.assigned_to', $userId)
+                                ->orWhere('leads.created_by', $userId);
+                        });
+
+                        return;
+                    }
+                }
+
+                if ($user->isTeamLeader()) {
+                    $teamIds = $user->accessibleTeamIds();
+                    if (!empty($teamIds)) {
+                        $userId = $user->id;
+                        $existingScope->where(function ($q) use ($teamIds, $userId) {
+                            $q->whereIn('leads.team_id', $teamIds)
+                                ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds))
+                                ->orWhere('leads.assigned_to', $userId)
+                                ->orWhere('leads.created_by', $userId);
+                        });
+
+                        return;
+                    }
+                }
+
                 $userId = $user->id;
-                return $query->where(function ($q) use ($teamIds, $userId) {
-                    $q->whereIn('leads.team_id', $teamIds)
-                      ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds))
-                      ->orWhere('leads.assigned_to', $userId)
-                      ->orWhere('leads.created_by', $userId);
+                $existingScope->where(function ($q) use ($userId) {
+                    $q->where('leads.assigned_to', $userId)
+                        ->orWhere('leads.created_by', $userId)
+                        ->orWhereHas('followups', function ($fq) use ($userId) {
+                            $fq->where('forward_to', $userId)
+                                ->orWhere('created_by', $userId);
+                        });
                 });
-            }
-        }
-
-        // Staff scope: own leads (assigned, created, or followups forwarded)
-        $userId = $user->id;
-
-        return $query->where(function ($q) use ($userId) {
-            $q->where('leads.assigned_to', $userId)
-              ->orWhere('leads.created_by', $userId)
-              ->orWhereHas('followups', function ($fq) use ($userId) {
-                  $fq->where('forward_to', $userId)
-                    ->orWhere('created_by', $userId);
-              });
+            });
         });
     }
 
