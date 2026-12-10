@@ -118,26 +118,7 @@
         .text-center { text-align: center; }
         .text-end { text-align: right; }
         .fw-bold { font-weight: bold; }
-        
-        .totals-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 5px;
-        }
-        .totals-table td {
-            padding: 5px 8px;
-            font-size: 10px;
-            border: none;
-        }
-        .grand-total-row td {
-            background-color: #eef2ff !important;
-            font-size: 12px !important;
-            font-weight: bold !important;
-            color: #4338ca !important;
-            border-top: 2px solid #696cff !important;
-            border-bottom: 2px solid #696cff !important;
-            padding: 8px !important;
-        }
+
         .notes-box {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
@@ -245,63 +226,66 @@
             <tr>
                 <th style="width: 25px;" class="text-center">#</th>
                 <th>Package / Service</th>
-                <th style="width: 80px;" class="text-end">Unit Price (₹)</th>
-                <th style="width: 90px;" class="text-end">Amount (₹)</th>
+                <th style="width: 80px;" class="text-end">Unit Price </th>
+                <th style="width: 90px;" class="text-end">Amount </th>
                 <th style="width: 55px;" class="text-center">Tax (%)</th>
-                <th style="width: 85px;" class="text-end">Tax Amt (₹)</th>
-                <th style="width: 95px;" class="text-end">Total (₹)</th>
+                <th style="width: 85px;" class="text-end">Tax Amt </th>
+                <th style="width: 95px;" class="text-end">Total </th>
             </tr>
         </thead>
         <tbody>
-            @forelse($proposal->items as $index => $item)
-                @php
-                    $qtyVal = is_numeric($item->package) ? (float) $item->package : 0;
-                    $pkgName = trim((string) ($item->product_package ?? ''));
-                    $hasDescriptiveName = $pkgName !== '' && (!is_numeric($pkgName) || (float) $pkgName !== $qtyVal);
-                    $pkgDisplay = $hasDescriptiveName
-                        ? $pkgName
-                        : ($qtyVal > 0 ? number_format($qtyVal) : ($pkgName ?: '-'));
-                    $baseAmt = $item->subtotal > 0
-                        ? $item->subtotal
-                        : (($qtyVal > 0 && $item->price > 0) ? ($qtyVal * $item->price) : 0);
-                @endphp
-                <tr>
-                    <td class="text-center">{{ $index + 1 }}</td>
-                    <td>
-                        <strong>{{ $pkgDisplay }}</strong>
-                        @if($hasDescriptiveName && $qtyVal > 0)
-                            <div style="font-size: 9px; color: #64748b;">Qty: {{ number_format($qtyVal) }}</div>
-                        @endif
-                    </td>
-                    <td class="text-end">₹{{ number_format($item->price, 2) }}</td>
-                    <td class="text-end fw-bold">₹{{ number_format($baseAmt, 2) }}</td>
-                    <td class="text-center">{{ number_format($item->tax_percentage, 0) }}%</td>
-                    <td class="text-end">₹{{ number_format($item->tax_amount, 2) }}</td>
-                    <td class="text-end fw-bold">₹{{ number_format($item->amount, 2) }}</td>
-                </tr>
+            @php
+                $groupedItems = $proposal->items->groupBy(function ($item) {
+                    return !empty($item->lead_requirement_name) ? $item->lead_requirement_name : 'Packages';
+                });
+                $showGroupHeaders = $groupedItems->count() > 1 || ($groupedItems->keys()->first() !== 'Packages');
+                $rowNum = 0;
+            @endphp
+            @forelse($groupedItems as $requirementName => $groupItems)
+                @if($showGroupHeaders)
+                    <tr style="background-color: #eef0ff;">
+                        <td colspan="7" class="fw-bold" style="color: #4338ca;">
+                            {{ $requirementName }}
+                            <span style="background-color: #696cff; color: #ffffff; font-weight: bold; padding: 2px 6px; margin-left: 6px; border-radius: 3px;">
+                                {{ $groupItems->count() }} {{ $groupItems->count() === 1 ? 'Package' : 'Packages' }}
+                            </span>
+                        </td>
+                    </tr>
+                @endif
+                @foreach($groupItems as $item)
+                    @php
+                        $rowNum++;
+                        $qtyVal = is_numeric($item->package) ? (float) $item->package : 0;
+                        $pkgName = trim((string) ($item->product_package ?? ''));
+                        $hasDescriptiveName = $pkgName !== '' && (!is_numeric($pkgName) || (float) $pkgName !== $qtyVal);
+                        $pkgDisplay = $hasDescriptiveName
+                            ? $pkgName
+                            : ($qtyVal > 0 ? number_format($qtyVal) : ($pkgName ?: '-'));
+                        $baseAmt = $item->subtotal > 0
+                            ? $item->subtotal
+                            : (($qtyVal > 0 && $item->price > 0) ? ($qtyVal * $item->price) : 0);
+                    @endphp
+                    <tr>
+                        <td class="text-center">{{ $rowNum }}</td>
+                        <td>
+                            <strong>{{ $pkgDisplay }}</strong>
+                            @if($hasDescriptiveName && $qtyVal > 0)
+                                <div style="font-size: 9px; color: #64748b;">Qty: {{ number_format($qtyVal) }}</div>
+                            @endif
+                        </td>
+                        <td class="text-end">{{ number_format($item->price, 2) }}</td>
+                        <td class="text-end fw-bold">{{ number_format($baseAmt, 2) }}</td>
+                        <td class="text-center">{{ number_format($item->tax_percentage, 0) }}%</td>
+                        <td class="text-end">{{ number_format($item->tax_amount, 2) }}</td>
+                        <td class="text-end fw-bold">{{ number_format($item->amount, 2) }}</td>
+                    </tr>
+                @endforeach
             @empty
                 <tr>
                     <td colspan="7" class="text-center" style="padding: 12px; color: #94a3b8;">No product packages specified.</td>
                 </tr>
             @endforelse
         </tbody>
-        <tfoot>
-            <tr>
-                <td colspan="5" style="border: none;"></td>
-                <td class="text-end fw-bold" style="background-color: #f8fafc;">Subtotal:</td>
-                <td class="text-end fw-bold" style="background-color: #f8fafc;">₹{{ number_format($proposal->subtotal, 2) }}</td>
-            </tr>
-            <tr>
-                <td colspan="5" style="border: none;"></td>
-                <td class="text-end fw-bold" style="background-color: #f8fafc;">Total Tax:</td>
-                <td class="text-end fw-bold" style="background-color: #f8fafc;">₹{{ number_format($proposal->total_tax, 2) }}</td>
-            </tr>
-            <tr class="grand-total-row">
-                <td colspan="5" style="border: none; background: transparent !important;"></td>
-                <td class="text-end">Grand Total:</td>
-                <td class="text-end">₹{{ number_format($proposal->total_amount, 2) }}</td>
-            </tr>
-        </tfoot>
     </table>
 
     <!-- Notes & Terms -->

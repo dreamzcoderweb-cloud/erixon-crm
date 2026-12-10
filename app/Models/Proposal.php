@@ -101,6 +101,78 @@ class Proposal extends Model
     }
 
     /**
+     * Resolve missing requirement labels on legacy proposal items from their price slabs.
+     */
+    public function resolveItemRequirements(): void
+    {
+        if (!$this->items || $this->items->isEmpty()) {
+            return;
+        }
+
+        $reqNames = array_values(array_filter(array_map('trim', explode(',', (string) ($this->lead_requirement_name ?? '')))));
+        $requirements = collect();
+        if (!empty($reqNames)) {
+            $requirements = LeadRequirement::whereIn('name', $reqNames)->get()->keyBy('lead_requirements_id');
+        }
+        if ($requirements->isEmpty() && !empty($this->lead_requirement_id)) {
+            $requirements = LeadRequirement::where('lead_requirements_id', $this->lead_requirement_id)->get()->keyBy('lead_requirements_id');
+        }
+
+        $requirementIds = $requirements->keys()->all();
+        $prices = !empty($requirementIds)
+            ? LeadRequirementPrice::whereIn('lead_requirement_id', $requirementIds)->get()
+            : collect();
+
+        foreach ($this->items as $item) {
+            if (!empty($item->lead_requirement_name)) {
+                continue;
+            }
+
+            if ($requirements->count() === 1) {
+                $requirement = $requirements->first();
+                $item->lead_requirement_id = $requirement->lead_requirements_id;
+                $item->lead_requirement_name = $requirement->name;
+                continue;
+            }
+
+            if ($prices->isNotEmpty()) {
+                $itemPrice = round((float) $item->price, 4);
+                $itemQuantity = (float) $item->package;
+                $customerType = strtolower((string) ($this->customer_type ?? ''));
+
+                $match = $prices->first(function ($price) use ($itemPrice, $itemQuantity, $customerType) {
+                    $priceMatches = abs(round((float) $price->unit_price_paisa, 4) - $itemPrice) < 0.0001;
+                    $quantityMatches = abs((float) $price->quantity - $itemQuantity) < 0.01;
+                    $typeMatches = empty($customerType)
+                        || strtolower((string) $price->customer_type) === $customerType
+                        || $price->customer_type === 'all';
+
+                    return $priceMatches && $quantityMatches && $typeMatches;
+                });
+
+                if (!$match) {
+                    $match = $prices->first(function ($price) use ($itemPrice, $itemQuantity) {
+                        return abs(round((float) $price->unit_price_paisa, 4) - $itemPrice) < 0.0001
+                            && abs((float) $price->quantity - $itemQuantity) < 0.01;
+                    });
+                }
+
+                if (!$match) {
+                    $match = $prices->first(function ($price) use ($itemPrice) {
+                        return abs(round((float) $price->unit_price_paisa, 4) - $itemPrice) < 0.0001;
+                    });
+                }
+
+                if ($match && isset($requirements[$match->lead_requirement_id])) {
+                    $requirement = $requirements[$match->lead_requirement_id];
+                    $item->lead_requirement_id = $requirement->lead_requirements_id;
+                    $item->lead_requirement_name = $requirement->name;
+                }
+            }
+        }
+    }
+
+    /**
      * Scope for User-based data isolation
      */
     public function scopeForUser($query, $user)

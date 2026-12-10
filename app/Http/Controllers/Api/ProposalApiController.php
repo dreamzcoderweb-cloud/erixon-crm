@@ -319,6 +319,9 @@ class ProposalApiController extends Controller
 
         $perPage = (int) $request->input('per_page', 20);
         $proposals = $query->orderBy('proposal_id', 'desc')->paginate($perPage);
+        $proposals->getCollection()->each(function (Proposal $proposal) {
+            $proposal->makeHidden(['subtotal', 'total_tax', 'total_amount']);
+        });
 
         return response()->json([
             'status'  => true,
@@ -443,6 +446,9 @@ class ProposalApiController extends Controller
 
         $perPage = (int) $request->input('per_page', 20);
         $proposals = $query->orderBy('proposal_id', 'desc')->paginate($perPage);
+        $proposals->getCollection()->each(function (Proposal $proposal) {
+            $proposal->makeHidden(['subtotal', 'total_tax', 'total_amount']);
+        });
 
         return response()->json([
             'status'  => true,
@@ -525,15 +531,38 @@ class ProposalApiController extends Controller
             }
         }
 
-        $reqIds = [];
+        $requirements = collect();
         if (!empty($proposal->lead_requirement_name)) {
             $reqNames = array_map('trim', explode(',', $proposal->lead_requirement_name));
-            $reqIds = LeadRequirement::whereIn('name', $reqNames)->pluck('lead_requirements_id')->map(fn($id) => (int) $id)->toArray();
+            $requirementsByName = LeadRequirement::whereIn('name', $reqNames)
+                ->get(['lead_requirements_id', 'name'])
+                ->keyBy('name');
+            $requirements = collect($reqNames)
+                ->map(fn($name) => $requirementsByName->get($name))
+                ->filter()
+                ->values();
         }
+
+        if ($requirements->isEmpty() && !empty($proposal->lead_requirement_id)) {
+            $requirement = LeadRequirement::where('lead_requirements_id', $proposal->lead_requirement_id)
+                ->first(['lead_requirements_id', 'name']);
+            if ($requirement) {
+                $requirements->push($requirement);
+            }
+        }
+
+        $reqIds = $requirements->pluck('lead_requirements_id')->map(fn($id) => (int) $id)->all();
         if (empty($reqIds) && !empty($proposal->lead_requirement_id)) {
             $reqIds = [(int) $proposal->lead_requirement_id];
         }
+
         $proposal->lead_requirement_ids = $reqIds;
+        $proposal->lead_requirements = $requirements->map(function (LeadRequirement $requirement) {
+            return [
+                'lead_requirements_id' => (int) $requirement->lead_requirements_id,
+                'name' => $requirement->name,
+            ];
+        })->all();
 
         return $proposal;
     }
@@ -820,6 +849,7 @@ class ProposalApiController extends Controller
         }
 
         $this->hydrateProposalResponse($proposal);
+        $proposal->makeHidden(['subtotal', 'total_tax', 'total_amount']);
 
         return response()->json([
             'status'  => true,
@@ -1041,6 +1071,8 @@ class ProposalApiController extends Controller
         if (!$proposal) {
             return response()->json(['status' => false, 'message' => 'Proposal not found.'], 404);
         }
+
+        $proposal->resolveItemRequirements();
 
         // Ensure DomPDF wrapper is registered
         if (!app()->bound('dompdf.wrapper')) {
