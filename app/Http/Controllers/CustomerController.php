@@ -439,7 +439,8 @@ class CustomerController extends Controller
                     'team:id,name,code',
                 ])->orderBy('lead_id', 'desc');
             },
-            'followups' => function ($q) {
+            'followups' => function ($q) use ($user) {
+                $q->forUser($user);
                 $q->with([
                     'forwardToUser:id,name,email',
                     'creator:id,name,email',

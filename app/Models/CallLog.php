@@ -91,7 +91,7 @@ class CallLog extends Model
     }
 
     /**
-     * Scope call logs accessible by a specific user (role hierarchy: Admin -> Branch Manager -> Team Leader -> Staff).
+     * Staff can access only call logs they created; admins can access all call logs.
      */
     public function scopeForUser($query, $user)
     {
@@ -103,59 +103,7 @@ class CallLog extends Model
             return $query;
         }
 
-        $userId = $user->id;
-
-        // Branch Manager scope: own calls + calls by branch staff or linked to branch leads/customers
-        if ($user->isBranchManager()) {
-            $branchIds = $user->accessibleBranchIds();
-            if (!empty($branchIds)) {
-                return $query->where(function ($q) use ($branchIds, $userId) {
-                    $q->where('call_logs.user_id', $userId)
-                      ->orWhere('call_logs.to_user_id', $userId)
-                      ->orWhereHas('user', function ($uq) use ($branchIds) {
-                          $uq->whereIn('users.branch_id', $branchIds)
-                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
-                      })
-                      ->orWhereHas('lead', function ($lq) use ($branchIds) {
-                          $lq->whereIn('leads.branch_id', $branchIds)
-                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
-                      })
-                      ->orWhereHas('customer', function ($cq) use ($branchIds) {
-                          $cq->whereIn('customers.branch_id', $branchIds)
-                             ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
-                      });
-                });
-            }
-        }
-
-        // Team Leader scope: own calls + calls by team staff or linked to team leads/customers
-        if ($user->isTeamLeader()) {
-            $teamIds = $user->accessibleTeamIds();
-            if (!empty($teamIds)) {
-                return $query->where(function ($q) use ($teamIds, $userId) {
-                    $q->where('call_logs.user_id', $userId)
-                      ->orWhere('call_logs.to_user_id', $userId)
-                      ->orWhereHas('user', function ($uq) use ($teamIds) {
-                          $uq->whereIn('users.team_id', $teamIds)
-                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
-                      })
-                      ->orWhereHas('lead', function ($lq) use ($teamIds) {
-                          $lq->whereIn('leads.team_id', $teamIds)
-                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
-                      })
-                      ->orWhereHas('customer', function ($cq) use ($teamIds) {
-                          $cq->whereIn('customers.team_id', $teamIds)
-                             ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
-                      });
-                });
-            }
-        }
-
-        // Staff scope: calls made/logged by or received from another staff by the current user
-        return $query->where(function ($q) use ($userId) {
-            $q->where('call_logs.user_id', $userId)
-              ->orWhere('call_logs.to_user_id', $userId);
-        });
+        return $query->where('call_logs.user_id', $user->id);
     }
 
     /**

@@ -215,7 +215,7 @@ class Customer extends Authenticatable
     }
 
     /**
-     * Scope customers accessible by a specific user (staff-wise data access).
+     * Staff can access customers they created or own; admins can access all.
      */
     public function scopeForUser($query, $user)
     {
@@ -228,46 +228,8 @@ class Customer extends Authenticatable
         }
 
         return $query->where(function ($visibilityQuery) use ($user) {
-            if ($user->isSalesTeam()) {
-                $visibilityQuery->whereHas('creator.roles', function ($roleQuery) {
-                    $roleQuery->whereRaw('LOWER(roles.name) = ?', ['sales team']);
-                });
-            } else {
-                $visibilityQuery->whereNotNull('customers.created_by');
-            }
-
-            $visibilityQuery->orWhere(function ($existingScope) use ($user) {
-                if ($user->isBranchManager()) {
-                    $branchIds = $user->accessibleBranchIds();
-                    if (!empty($branchIds)) {
-                        $existingScope->where(function ($q) use ($branchIds) {
-                            $q->whereIn('customers.branch_id', $branchIds)
-                                ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds));
-                        });
-
-                        return;
-                    }
-                }
-
-                if ($user->isTeamLeader()) {
-                    $teamIds = $user->accessibleTeamIds();
-                    if (!empty($teamIds)) {
-                        $existingScope->where(function ($q) use ($teamIds) {
-                            $q->whereIn('customers.team_id', $teamIds)
-                                ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds));
-                        });
-
-                        return;
-                    }
-                }
-
-                $userId = $user->id;
-                $existingScope->where(function ($q) use ($userId) {
-                    $q->where('customers.created_by', $userId)
-                        ->orWhere('customers.owner_by', $userId)
-                        ->orWhere('customers.assign_by', $userId);
-                });
-            });
+            $visibilityQuery->where('customers.created_by', $user->id)
+                ->orWhere('customers.owner_by', $user->id);
         });
     }
 

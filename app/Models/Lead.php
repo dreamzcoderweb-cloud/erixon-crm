@@ -145,7 +145,7 @@ class Lead extends Model
     }
 
     /**
-     * Scope leads accessible by a specific user (staff-wise data access).
+     * Staff can access only leads they created; admins can access all leads.
      */
     public function scopeForUser($query, $user)
     {
@@ -157,57 +157,7 @@ class Lead extends Model
             return $query;
         }
 
-        return $query->where(function ($visibilityQuery) use ($user) {
-            if ($user->isSalesTeam()) {
-                $visibilityQuery->whereHas('creator.roles', function ($roleQuery) {
-                    $roleQuery->whereRaw('LOWER(roles.name) = ?', ['sales team']);
-                });
-            } else {
-                $visibilityQuery->whereNotNull('leads.created_by');
-            }
-
-            $visibilityQuery->orWhere(function ($existingScope) use ($user) {
-                if ($user->isBranchManager()) {
-                    $branchIds = $user->accessibleBranchIds();
-                    if (!empty($branchIds)) {
-                        $userId = $user->id;
-                        $existingScope->where(function ($q) use ($branchIds, $userId) {
-                            $q->whereIn('leads.branch_id', $branchIds)
-                                ->orWhereHas('branches', fn($bq) => $bq->whereIn('branches.id', $branchIds))
-                                ->orWhere('leads.assigned_to', $userId)
-                                ->orWhere('leads.created_by', $userId);
-                        });
-
-                        return;
-                    }
-                }
-
-                if ($user->isTeamLeader()) {
-                    $teamIds = $user->accessibleTeamIds();
-                    if (!empty($teamIds)) {
-                        $userId = $user->id;
-                        $existingScope->where(function ($q) use ($teamIds, $userId) {
-                            $q->whereIn('leads.team_id', $teamIds)
-                                ->orWhereHas('teams', fn($tq) => $tq->whereIn('teams.id', $teamIds))
-                                ->orWhere('leads.assigned_to', $userId)
-                                ->orWhere('leads.created_by', $userId);
-                        });
-
-                        return;
-                    }
-                }
-
-                $userId = $user->id;
-                $existingScope->where(function ($q) use ($userId) {
-                    $q->where('leads.assigned_to', $userId)
-                        ->orWhere('leads.created_by', $userId)
-                        ->orWhereHas('followups', function ($fq) use ($userId) {
-                            $fq->where('forward_to', $userId)
-                                ->orWhere('created_by', $userId);
-                        });
-                });
-            });
-        });
+        return $query->where('leads.created_by', $user->id);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\CallLog;
 use App\Models\Followup;
 use App\Models\Lead;
 use App\Models\User;
@@ -86,9 +87,16 @@ class StaffCustomerLeadVisibilityTest extends TestCase
             $table->timestamps();
             $table->softDeletes();
         });
+
+        Schema::create('call_logs', function ($table) {
+            $table->id('call_id');
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->unsignedBigInteger('to_user_id')->nullable();
+            $table->timestamps();
+        });
     }
 
-    public function test_sales_team_and_other_staff_have_their_configured_customer_and_lead_visibility(): void
+    public function test_staff_see_only_their_own_leads_and_followups_and_super_admin_sees_all(): void
     {
         $salesTeamRoleId = $this->createRole('Sales Team');
         $otherRoleId = $this->createRole('Other Role');
@@ -105,43 +113,93 @@ class StaffCustomerLeadVisibilityTest extends TestCase
         $otherViewer = $this->createUser('other-viewer@example.test');
         $this->assignRole($otherViewer, $otherRoleId);
 
-        $salesCustomerId = $this->createCustomer('Sales Team Customer', '9000000001', $salesCreator->id);
-        $otherCustomerId = $this->createCustomer('Other Staff Customer', '9000000002', $otherCreator->id);
-        $uncreatedCustomerId = $this->createCustomer('Unattributed Customer', '9000000003');
+        $salesPeer = $this->createUser('sales-peer@example.test');
+        $this->assignRole($salesPeer, $salesTeamRoleId);
 
-        $salesLeadId = $this->createLead($salesCustomerId, 'Sales Team Lead', $salesCreator->id);
-        $otherLeadId = $this->createLead($otherCustomerId, 'Other Staff Lead', $otherCreator->id);
-        $this->createLead($uncreatedCustomerId, 'Unattributed Lead');
-        $salesFollowupId = $this->createFollowup($salesLeadId, $salesCustomerId, $salesCreator->id);
-        $otherFollowupId = $this->createFollowup($otherLeadId, $otherCustomerId, $otherCreator->id);
+        $salesCustomerId = $this->createCustomer('Sales Staff Customer', '9000000001', $salesViewer->id);
+        $otherCustomerId = $this->createCustomer('Other Staff Customer', '9000000002', $otherViewer->id);
+        $assignedToSalesId = $this->createCustomer('Assigned To Sales', '9000000003', $otherCreator->id, $salesViewer->id);
+        $assignorOnlyId = $this->createCustomer('Assignor Only', '9000000004', $otherCreator->id, null, $salesViewer->id);
+        $salesPeerCustomerId = $this->createCustomer('Sales Peer Customer', '9000000005', $salesPeer->id);
+        $uncreatedCustomerId = $this->createCustomer('Unattributed Customer', '9000000006');
+
+        $salesLeadId = $this->createLead($salesCustomerId, 'Sales Staff Lead', $salesViewer->id);
+        $otherLeadId = $this->createLead($otherCustomerId, 'Other Staff Lead', $otherViewer->id);
+        $assignedLeadId = $this->createLead($otherCustomerId, 'Assigned But Not Created', $otherCreator->id, $salesViewer->id);
+        $salesPeerLeadId = $this->createLead($salesPeerCustomerId, 'Sales Peer Lead', $salesPeer->id);
+        $unattributedLeadId = $this->createLead($uncreatedCustomerId, 'Unattributed Lead');
+
+        $salesFollowupId = $this->createFollowup($salesLeadId, $salesCustomerId, $salesViewer->id);
+        $otherFollowupId = $this->createFollowup($otherLeadId, $otherCustomerId, $otherViewer->id);
         $assignedFollowupId = $this->createFollowup($otherLeadId, $otherCustomerId, $otherCreator->id, $salesViewer->id);
-        $this->createFollowup(null, $uncreatedCustomerId);
+        $salesPeerFollowupId = $this->createFollowup($salesPeerLeadId, $salesPeerCustomerId, $salesPeer->id);
+        $uncreatedFollowupId = $this->createFollowup(null, $uncreatedCustomerId);
 
         $this->assertEqualsCanonicalizing(
-            [$salesCustomerId],
+            [$salesCustomerId, $assignedToSalesId],
             Customer::forUser($salesViewer)->pluck('customer_id')->all()
         );
         $this->assertEqualsCanonicalizing(
-            [$salesLeadId, $otherLeadId],
+            [$salesLeadId],
             Lead::forUser($salesViewer)->pluck('lead_id')->all()
         );
         $this->assertEqualsCanonicalizing(
-            [$salesFollowupId, $assignedFollowupId],
+            [$salesFollowupId],
             Followup::forUser($salesViewer)->pluck('followups_id')->all()
         );
 
         $this->assertEqualsCanonicalizing(
-            [$salesCustomerId, $otherCustomerId],
+            [$otherCustomerId],
             Customer::forUser($otherViewer)->pluck('customer_id')->all()
         );
         $this->assertEqualsCanonicalizing(
-            [$salesLeadId, $otherLeadId],
+            [$otherLeadId],
             Lead::forUser($otherViewer)->pluck('lead_id')->all()
         );
         $this->assertEqualsCanonicalizing(
-            [$salesFollowupId, $otherFollowupId, $assignedFollowupId],
+            [$otherFollowupId],
             Followup::forUser($otherViewer)->pluck('followups_id')->all()
         );
+
+        $this->assertEqualsCanonicalizing(
+            [$salesCustomerId, $otherCustomerId, $assignedToSalesId, $assignorOnlyId, $salesPeerCustomerId, $uncreatedCustomerId],
+            Customer::forUser($salesCreator)->pluck('customer_id')->all()
+        );
+        $this->assertEqualsCanonicalizing(
+            [$salesLeadId, $otherLeadId, $assignedLeadId, $salesPeerLeadId, $unattributedLeadId],
+            Lead::forUser($salesCreator)->pluck('lead_id')->all()
+        );
+        $this->assertEqualsCanonicalizing(
+            [$salesFollowupId, $otherFollowupId, $assignedFollowupId, $salesPeerFollowupId, $uncreatedFollowupId],
+            Followup::forUser($salesCreator)->pluck('followups_id')->all()
+        );
+    }
+
+    public function test_call_logs_are_visible_only_to_the_staff_who_logged_them(): void
+    {
+        $superAdmin = $this->createUser('superadmin@example.test');
+        $firstStaff = $this->createUser('first-staff@example.test');
+        $secondStaff = $this->createUser('second-staff@example.test');
+
+        $ownCallId = DB::table('call_logs')->insertGetId([
+            'user_id' => $firstStaff->id,
+            'created_at' => now(),
+        ], 'call_id');
+        $receivedCallId = DB::table('call_logs')->insertGetId([
+            'user_id' => $secondStaff->id,
+            'to_user_id' => $firstStaff->id,
+            'created_at' => now(),
+        ], 'call_id');
+
+        $this->assertSame(
+            [$ownCallId],
+            CallLog::forUser($firstStaff)->pluck('call_id')->all()
+        );
+        $this->assertEqualsCanonicalizing(
+            [$ownCallId, $receivedCallId],
+            CallLog::forUser($superAdmin)->pluck('call_id')->all()
+        );
+        $this->assertCount(0, CallLog::forUser(null)->get());
     }
 
     private function createUser(string $email): User
@@ -179,7 +237,13 @@ class StaffCustomerLeadVisibilityTest extends TestCase
         ]);
     }
 
-    private function createCustomer(string $name, string $mobile, ?int $createdBy = null): int
+    private function createCustomer(
+        string $name,
+        string $mobile,
+        ?int $createdBy = null,
+        ?int $ownerBy = null,
+        ?int $assignBy = null
+    ): int
     {
         $now = now();
 
@@ -187,12 +251,14 @@ class StaffCustomerLeadVisibilityTest extends TestCase
             'name' => $name,
             'mobile' => $mobile,
             'created_by' => $createdBy,
+            'owner_by' => $ownerBy,
+            'assign_by' => $assignBy,
             'created_at' => $now,
             'updated_at' => $now,
         ], 'customer_id');
     }
 
-    private function createLead(int $customerId, string $title, ?int $createdBy = null): int
+    private function createLead(int $customerId, string $title, ?int $createdBy = null, ?int $assignedTo = null): int
     {
         $now = now();
 
@@ -200,6 +266,7 @@ class StaffCustomerLeadVisibilityTest extends TestCase
             'customer_id' => $customerId,
             'lead_title' => $title,
             'created_by' => $createdBy,
+            'assigned_to' => $assignedTo,
             'created_at' => $now,
             'updated_at' => $now,
         ], 'lead_id');

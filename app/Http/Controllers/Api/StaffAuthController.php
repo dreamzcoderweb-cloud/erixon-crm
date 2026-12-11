@@ -51,23 +51,12 @@ class StaffAuthController extends Controller
         $todayRemindersCount = 0;
         try {
             $today = \Carbon\Carbon::today()->toDateString();
-            $userId = $user->id;
-            $todayFollowups = \App\Models\Followup::with([
+            $todayFollowups = \App\Models\Followup::forUser($user)->with([
                 'lead:lead_id,lead_title,customer_id,assigned_to',
                 'lead.customer:customer_id,name,mobile,email',
             ])
             ->where('followup_status', 'Pending')
             ->whereDate('next_followup_date', '=', $today)
-            ->where(function ($query) use ($userId) {
-                $query->where('forward_to', $userId)
-                      ->orWhere('created_by', $userId)
-                      ->orWhereHas('lead', function ($q3) use ($userId) {
-                          $q3->where('assigned_to', $userId);
-                      })
-                      ->orWhereHas('reassignments', function ($rq) use ($userId) {
-                          $rq->where('new_staff_id', $userId);
-                      });
-            })
             ->get();
 
             $todayRemindersCount = $todayFollowups->count();

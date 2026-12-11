@@ -140,11 +140,17 @@ class FollowupApiController extends Controller
         $today = Carbon::today()->toDateString();
 
         $query = Followup::with([
-            'customer:customer_id,name,mobile,email,customer_type,lead_requirement_id,lead_stage_id',
+            'customer' => function ($customerQuery) use ($user) {
+                $customerQuery->forUser($user)->select('customer_id', 'name', 'mobile', 'email', 'customer_type', 'lead_requirement_id', 'lead_stage_id');
+            },
             'customer.leadRequirement:lead_requirements_id,name',
             'customer.leadStage:lead_stage_id,name',
-            'lead:lead_id,lead_title,customer_id,lead_source_id,lead_stage_id,lead_requirement_id,lost_reason_id',
-            'lead.customer:customer_id,name,mobile,email',
+            'lead' => function ($leadQuery) use ($user) {
+                $leadQuery->forUser($user)->select('lead_id', 'lead_title', 'customer_id', 'lead_source_id', 'lead_stage_id', 'lead_requirement_id', 'lost_reason_id');
+            },
+            'lead.customer' => function ($customerQuery) use ($user) {
+                $customerQuery->forUser($user)->select('customer_id', 'name', 'mobile', 'email');
+            },
             'lead.leadSource:lead_sources_id,name',
             'lead.leadStage:lead_stage_id,name',
             'lead.leadRequirement:lead_requirements_id,name',
@@ -404,9 +410,15 @@ class FollowupApiController extends Controller
 
         $leadId = !empty($validated['lead_id']) ? (int) $validated['lead_id'] : null;
         $customerId = !empty($validated['customer_id']) ? (int) $validated['customer_id'] : null;
+        $lead = $leadId ? Lead::forUser($user)->find($leadId) : null;
+        if ($leadId && !$lead) {
+            return response()->json(['status' => false, 'message' => 'Lead not found.'], 404);
+        }
+        if ($customerId && !Customer::forUser($user)->where('customer_id', $customerId)->exists()) {
+            return response()->json(['status' => false, 'message' => 'Customer not found.'], 404);
+        }
 
         if (!$customerId && $leadId) {
-            $lead = Lead::find($leadId);
             $customerId = $lead?->customer_id;
         }
 
@@ -464,12 +476,12 @@ class FollowupApiController extends Controller
 
                 if ($nextFollowupYmd) {
                     if ($leadId) {
-                        Lead::where('lead_id', $leadId)->update([
+                        Lead::forUser($user)->where('lead_id', $leadId)->update([
                             'next_followup_date' => $nextFollowupYmd,
                         ]);
                     }
                     if ($customerId) {
-                        $targetCustomer = Customer::find($customerId);
+                        $targetCustomer = Customer::forUser($user)->find($customerId);
                         if ($targetCustomer) {
                             $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
                             $cFields['followup_date'] = $nextFollowupYmd;
@@ -750,6 +762,17 @@ class FollowupApiController extends Controller
             ], 422);
         }
 
+        if ($request->has('lead_id') && !empty($payload['lead_id'])
+            && !Lead::forUser($user)->where('lead_id', $payload['lead_id'])->exists()
+        ) {
+            return response()->json(['status' => false, 'message' => 'Lead not found.'], 404);
+        }
+        if ($request->has('customer_id') && !empty($payload['customer_id'])
+            && !Customer::forUser($user)->where('customer_id', $payload['customer_id'])->exists()
+        ) {
+            return response()->json(['status' => false, 'message' => 'Customer not found.'], 404);
+        }
+
         // Validate forward_to staff is not on leave if changed
         if (!empty($payload['forward_to'])) {
             $forwardUser = User::find($payload['forward_to']);
@@ -777,7 +800,7 @@ class FollowupApiController extends Controller
             $updateData['customer_id'] = !empty($payload['customer_id']) ? (int) $payload['customer_id'] : null;
         }
         if (empty($updateData['customer_id']) && !empty($updateData['lead_id'])) {
-            $lead = Lead::find($updateData['lead_id']);
+            $lead = Lead::forUser($user)->find($updateData['lead_id']);
             if ($lead && $lead->customer_id) {
                 $updateData['customer_id'] = $lead->customer_id;
             }
@@ -811,19 +834,19 @@ class FollowupApiController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($followup, $updateData, $nextFollowupYmd) {
+            DB::transaction(function () use ($followup, $updateData, $nextFollowupYmd, $user) {
                 $followup->update($updateData);
 
                 $targetLeadId = array_key_exists('lead_id', $updateData) ? $updateData['lead_id'] : $followup->lead_id;
                 if ($nextFollowupYmd && $targetLeadId) {
-                    Lead::where('lead_id', $targetLeadId)->update([
+                    Lead::forUser($user)->where('lead_id', $targetLeadId)->update([
                         'next_followup_date' => $nextFollowupYmd,
                     ]);
                 }
 
                 $targetCustomerId = array_key_exists('customer_id', $updateData) ? $updateData['customer_id'] : $followup->customer_id;
                 if ($nextFollowupYmd && $targetCustomerId) {
-                    $targetCustomer = Customer::find($targetCustomerId);
+                    $targetCustomer = Customer::forUser($user)->find($targetCustomerId);
                     if ($targetCustomer) {
                         $cFields = is_array($targetCustomer->custom_fields) ? $targetCustomer->custom_fields : [];
                         $cFields['followup_date'] = $nextFollowupYmd;
@@ -944,33 +967,23 @@ class FollowupApiController extends Controller
             return $this->permissionDeniedResponse('Follow-up module');
         }
 
-        $userId = $user->id;
         $today  = Carbon::today()->toDateString();
 
-        $followups = Followup::with([
-            'customer:customer_id,name,mobile,email',
-            'lead:lead_id,lead_title,customer_id,assigned_to',
-            'lead.customer:customer_id,name,mobile,email',
+        $followups = Followup::forUser($user)->with([
+            'customer' => function ($customerQuery) use ($user) {
+                $customerQuery->forUser($user)->select('customer_id', 'name', 'mobile', 'email');
+            },
+            'lead' => function ($leadQuery) use ($user) {
+                $leadQuery->forUser($user)->select('lead_id', 'lead_title', 'customer_id', 'assigned_to');
+            },
+            'lead.customer' => function ($customerQuery) use ($user) {
+                $customerQuery->forUser($user)->select('customer_id', 'name', 'mobile', 'email');
+            },
             'forwardToUser:id,name,email',
             'creator:id,name,email',
         ])
         ->where('followup_status', 'Pending')
         ->whereDate('next_followup_date', '=', $today)
-        ->where(function ($query) use ($userId) {
-            $query->where('forward_to', $userId)
-                  ->orWhere('created_by', $userId)
-                  ->orWhereHas('lead', function ($q3) use ($userId) {
-                      $q3->where('assigned_to', $userId);
-                  })
-                  ->orWhereHas('customer', function ($cq) use ($userId) {
-                      $cq->where('owner_by', $userId)
-                        ->orWhere('assign_by', $userId)
-                        ->orWhere('created_by', $userId);
-                  })
-                  ->orWhereHas('reassignments', function ($rq) use ($userId) {
-                      $rq->where('new_staff_id', $userId);
-                  });
-        })
         ->orderBy('next_followup_date', 'asc')
         ->get();
 
