@@ -152,7 +152,7 @@
                     <thead class="table-light">
                         <tr>
                             <th>#</th>
-                            <th>Lead</th>
+                            <th>Customer Name</th>
                             <th>Staff</th>
                             <th>Phone</th>
                             <th>Type</th>

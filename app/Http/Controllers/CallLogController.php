@@ -233,6 +233,7 @@ class CallLogController extends Controller
     private function relations(): array
     {
         return [
+            'customer:customer_id,name',
             'lead:lead_id,lead_title,customer_id',
             'lead.customer:customer_id,name',
             'user:id,name,email',
