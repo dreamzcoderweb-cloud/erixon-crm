@@ -270,6 +270,15 @@
             </li>
         @endcan
 
+        @can('extra-works.view')
+            <li class="menu-item {{ request()->is('admin/extra-works*') ? 'active' : '' }}">
+                <a href="{{ route('admin.extra-works.index') }}" class="menu-link">
+                    <i class="menu-icon tf-icons bx bx-briefcase"></i>
+                    <div class="text-truncate">Extra Work</div>
+                </a>
+            </li>
+        @endcan
+
         @can('commitments.view')
             <li class="menu-item {{ request()->is('admin/commitments*') ? 'active' : '' }}">
                 <a href="{{ route('admin.commitments.index') }}" class="menu-link">

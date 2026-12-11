@@ -302,6 +302,7 @@ class StaffAuthController extends Controller
             'proposals'          => $isAdmin || $user->can('proposals.view'),
             'pending_works'      => $isAdmin || $user->can('pending-works.view') || true, // Accessible to staff
             'daily_learnings'    => $isAdmin || $user->can('daily-learnings.view') || true,
+            'extra_works'        => true,
             'commitments'        => $isAdmin || $user->can('commitments.view') || true,
             'settings'           => $isAdmin || $user->can('general-settings.view') || $user->can('lead-settings.view') || $user->can('customer-settings.view') || $user->can('followup-settings.view') || $user->can('credit-request-settings.view') || $user->can('demo-process-settings.view'),
             'audit_logs'         => $isAdmin || $user->can('audit-logs.view'),
@@ -327,6 +328,7 @@ class StaffAuthController extends Controller
             'pending_work'       => $isAdmin || $user->can('pending-works.view') || true,
             'daily-learnings'    => $isAdmin || $user->can('daily-learnings.view') || true,
             'daily_learning'     => $isAdmin || $user->can('daily-learnings.view') || true,
+            'extra-work'         => true,
             'commitment'         => $isAdmin || $user->can('commitments.view') || true,
             'coordination'       => $isAdmin || $user->can('coordinations.view'),
             'demo-processes'     => $isAdmin || $user->can('demo-processes.view'),
@@ -550,6 +552,13 @@ class StaffAuthController extends Controller
                 'title'      => 'Daily Learning',
                 'icon'       => 'bx bx-book-open',
                 'has_access' => (bool) ($menuAccess['daily_learnings'] ?? false),
+            ],
+            [
+                'key'        => 'extra_works',
+                'name'       => 'Extra Work',
+                'title'      => 'Extra Work',
+                'icon'       => 'bx bx-briefcase',
+                'has_access' => (bool) ($menuAccess['extra_works'] ?? false),
             ],
             [
                 'key'        => 'commitments',

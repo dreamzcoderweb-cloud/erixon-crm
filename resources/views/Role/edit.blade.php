@@ -154,6 +154,7 @@
                 'proposals' => ['title' => 'Proposal Management', 'icon' => 'bx-file-blank', 'badge' => 'bg-label-success'],
                 'pending-works' => ['title' => 'Pending Work Management', 'icon' => 'bx-task', 'badge' => 'bg-label-warning'],
                 'daily-learnings' => ['title' => 'Daily Learning Management', 'icon' => 'bx-book-open', 'badge' => 'bg-label-info'],
+                'extra-works' => ['title' => 'Extra Work Management', 'icon' => 'bx-briefcase', 'badge' => 'bg-label-warning'],
                 'commitments' => ['title' => 'Commitment Management', 'icon' => 'bx-check-shield', 'badge' => 'bg-label-primary'],
             ];
 

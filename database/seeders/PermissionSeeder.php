@@ -165,6 +165,11 @@ class PermissionSeeder extends Seeder
             'daily-learnings.edit',
             'daily-learnings.delete',
 
+            'extra-works.view',
+            'extra-works.create',
+            'extra-works.edit',
+            'extra-works.delete',
+
             'commitments.view',
             'commitments.create',
             'commitments.edit',

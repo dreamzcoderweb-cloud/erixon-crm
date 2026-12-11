@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\LeaveApiController;
 use App\Http\Controllers\Api\SalaryApiController;
 use App\Http\Controllers\Api\PendingWorkApiController;
 use App\Http\Controllers\Api\DailyLearningApiController;
+use App\Http\Controllers\Api\ExtraWorkApiController;
 use App\Http\Controllers\Api\CommitmentApiController;
 use App\Http\Controllers\Api\ProposalApiController;
 use App\Http\Controllers\Api\BranchApiController;
@@ -196,6 +197,14 @@ Route::prefix('v1')->group(function () {
         Route::delete('daily-learnings/{id}', [DailyLearningApiController::class, 'destroy']);
         Route::delete('daily-learnings/delete/{id}', [DailyLearningApiController::class, 'destroy']);
 
+        // Extra Work Management
+        Route::get('extra-works', [ExtraWorkApiController::class, 'index']);
+        Route::post('extra-works', [ExtraWorkApiController::class, 'store']);
+        Route::get('extra-works/{id}', [ExtraWorkApiController::class, 'show']);
+        Route::post('extra-works/update/{id}', [ExtraWorkApiController::class, 'update']);
+        Route::put('extra-works/{id}', [ExtraWorkApiController::class, 'update']);
+        Route::patch('extra-works/{id}', [ExtraWorkApiController::class, 'update']);
+        Route::delete('extra-works/{id}', [ExtraWorkApiController::class, 'destroy']);
         // 3. Commitment Management
         Route::get('commitments', [CommitmentApiController::class, 'index']);
         Route::get('commitment', [CommitmentApiController::class, 'index']);

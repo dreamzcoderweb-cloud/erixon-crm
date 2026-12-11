@@ -707,6 +707,21 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::delete('daily-learnings/delete/{id}', [\App\Http\Controllers\DailyLearningController::class, 'destroy'])
         ->middleware('permission:daily-learnings.delete');
 
+    // Extra Work routes
+    Route::get('extra-works', [\App\Http\Controllers\ExtraWorkController::class, 'index'])
+        ->middleware('permission:extra-works.view')
+        ->name('extra-works.index');
+    Route::get('extra-works/data', [\App\Http\Controllers\ExtraWorkController::class, 'listData'])
+        ->middleware('permission:extra-works.view');
+    Route::post('extra-works/store', [\App\Http\Controllers\ExtraWorkController::class, 'store'])
+        ->middleware('permission:extra-works.create');
+    Route::get('extra-works/edit/{id}', [\App\Http\Controllers\ExtraWorkController::class, 'edit'])
+        ->middleware('permission:extra-works.edit');
+    Route::post('extra-works/update/{id}', [\App\Http\Controllers\ExtraWorkController::class, 'update'])
+        ->middleware('permission:extra-works.edit');
+    Route::delete('extra-works/delete/{id}', [\App\Http\Controllers\ExtraWorkController::class, 'destroy'])
+        ->middleware('permission:extra-works.delete');
+
     // 3. Commitments routes
     Route::get('commitments', [\App\Http\Controllers\CommitmentController::class, 'index'])
         ->middleware('permission:commitments.view')

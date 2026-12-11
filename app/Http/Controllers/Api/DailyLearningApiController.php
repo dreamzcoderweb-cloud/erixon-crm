@@ -25,7 +25,7 @@ class DailyLearningApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $query = DailyLearning::forUser($user)->with('user:id,name,email,mobile_number');
+        $query = DailyLearning::forUser($user)->with('user:id,name,email,mobile_number,designation');
 
         // Allow Admin to filter by specific staff user_id
         $staffId = $this->positiveIntFilter($request, 'staff_id');
