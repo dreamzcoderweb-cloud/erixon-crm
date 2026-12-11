@@ -164,7 +164,9 @@
 
         <!-- Table Container -->
         <div class="card-datatable table-responsive p-3">
-            <table id="pending-works-table" class="table table-hover align-middle w-100">
+            <table id="pending-works-table" class="table table-hover align-middle w-100"
+                   data-can-edit="{{ auth()->user()->can('pending-works.edit') ? '1' : '0' }}"
+                   data-can-delete="{{ auth()->user()->can('pending-works.delete') ? '1' : '0' }}">
                 <thead class="table-light">
                     <tr>
                         <th style="width: 50px;">#</th>

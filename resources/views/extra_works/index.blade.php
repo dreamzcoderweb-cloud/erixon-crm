@@ -53,15 +53,17 @@
                         <label class="form-label fw-semibold" for="extra_work_end_date">End Date</label>
                         <input type="date" name="end_date" id="extra_work_end_date" class="form-control form-control-sm" value="{{ date('Y-m-d') }}">
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-semibold" for="extra_work_filter_staff">Staff Person</label>
-                        <select class="form-select form-select-sm" id="extra_work_filter_staff" name="staff_id">
-                            <option value="">-- All Staff --</option>
-                            @foreach($staffList as $staff)
-                                <option value="{{ $staff->id }}">{{ $staff->name }}{{ $staff->mobile_number ? ' (' . $staff->mobile_number . ')' : '' }}</option>
-                            @endforeach
-                        </select>
-                    </div>
+                    @if($canAssignStaff)
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold" for="extra_work_filter_staff">Staff Person</label>
+                            <select class="form-select form-select-sm" id="extra_work_filter_staff" name="staff_id">
+                                <option value="">-- All Staff --</option>
+                                @foreach($staffList as $staff)
+                                    <option value="{{ $staff->id }}">{{ $staff->name }}{{ $staff->mobile_number ? ' (' . $staff->mobile_number . ')' : '' }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
                     <div class="col-md-3 d-flex gap-2">
                         <button type="submit" class="btn btn-primary btn-sm flex-grow-1"><i class="bx bx-filter-alt me-1"></i>Apply Filter</button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" id="extraWorkFilterReset"><i class="bx bx-refresh me-1"></i>Reset</button>
@@ -71,6 +73,7 @@
         </div>
         <div class="card-datatable table-responsive p-3">
             <table id="extra-works-table" class="table table-hover align-middle w-100"
+                   data-can-view="{{ auth()->user()->can('extra-works.view') ? '1' : '0' }}"
                    data-can-edit="{{ auth()->user()->can('extra-works.edit') ? '1' : '0' }}"
                    data-can-delete="{{ auth()->user()->can('extra-works.delete') ? '1' : '0' }}">
                 <thead class="table-light">
@@ -89,6 +92,31 @@
     </div>
 </div>
 
+<div class="modal fade" id="viewExtraWorkModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light border-bottom py-3">
+                <h5 class="modal-title fw-bold">Extra Work Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-3">
+                    <div class="small text-muted">Staff Person</div>
+                    <div class="fw-semibold" id="view_extra_work_staff">-</div>
+                </div>
+                <div class="mb-3">
+                    <div class="small text-muted">Date</div>
+                    <div class="fw-semibold" id="view_extra_work_date">-</div>
+                </div>
+                <div>
+                    <div class="small text-muted">Extra Work</div>
+                    <div class="text-break" id="view_extra_work_text" style="white-space:pre-wrap;">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="extraWorkModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form id="extraWorkForm" class="modal-content border-0 shadow">
@@ -101,14 +129,19 @@
             <div class="modal-body p-4">
                 <div class="mb-3">
                     <label class="form-label fw-semibold" for="extra_work_staff">Staff Person <span class="text-danger">*</span></label>
-                    <select class="form-select" id="extra_work_staff" name="user_id" required>
-                        <option value="">-- Select Staff --</option>
-                        @foreach($staffList as $staff)
-                            <option value="{{ $staff->id }}" {{ auth()->id() == $staff->id ? 'selected' : '' }}>
-                                {{ $staff->name }}{{ $staff->mobile_number ? ' (' . $staff->mobile_number . ')' : '' }}
-                            </option>
-                        @endforeach
-                    </select>
+                    @if($canAssignStaff)
+                        <select class="form-select" id="extra_work_staff" name="user_id">
+                            <option value="">-- Select Staff --</option>
+                            @foreach($staffList as $staff)
+                                <option value="{{ $staff->id }}" {{ auth()->id() == $staff->id ? 'selected' : '' }}>
+                                    {{ $staff->name }}{{ $staff->mobile_number ? ' (' . $staff->mobile_number . ')' : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @else
+                        <input type="hidden" name="user_id" value="{{ auth()->id() }}">
+                        <input type="text" class="form-control" value="{{ auth()->user()->name }}" disabled>
+                    @endif
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-semibold" for="extra_work_date">Date <span class="text-danger">*</span></label>

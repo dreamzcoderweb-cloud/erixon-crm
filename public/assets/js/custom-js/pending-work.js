@@ -11,6 +11,8 @@ $(document).ready(function () {
         return;
     }
 
+    const canEdit = $('#pending-works-table').data('can-edit') === 1;
+    const canDelete = $('#pending-works-table').data('can-delete') === 1;
     let pendingWorkTable = null;
 
     // CSRF Setup
@@ -151,6 +153,10 @@ $(document).ready(function () {
                         label = 'Finished';
                     }
 
+                    if (!canEdit) {
+                        return `<span class="badge ${badgeClass}">${label}</span>`;
+                    }
+
                     return `
                         <div class="dropdown d-inline-block">
                             <button type="button" class="btn btn-sm ${badgeClass} dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
@@ -179,14 +185,15 @@ $(document).ready(function () {
                 searchable: false,
                 className: 'text-center',
                 render: function (data, type, row) {
+                    if (!canEdit && !canDelete) return '';
                     return `
                         <div class="d-inline-flex gap-1">
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-pending-work-btn" data-id="${row.pending_id}" title="Edit">
+                            ${canEdit ? `<button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-pending-work-btn" data-id="${row.pending_id}" title="Edit">
                                 <i class="bx bx-edit"></i>
-                            </button>
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-pending-work-btn" data-id="${row.pending_id}" title="Delete">
+                            </button>` : ''}
+                            ${canDelete ? `<button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-pending-work-btn" data-id="${row.pending_id}" title="Delete">
                                 <i class="bx bx-trash"></i>
-                            </button>
+                            </button>` : ''}
                         </div>
                     `;
                 }

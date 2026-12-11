@@ -128,38 +128,7 @@
         </div>
 
         @php
-            // Define module icons and pretty titles
-            $moduleMeta = [
-                'branches' => ['title' => 'Branch Management', 'icon' => 'bx-buildings', 'badge' => 'bg-label-primary'],
-                'teams' => ['title' => 'Team Management', 'icon' => 'bx-group', 'badge' => 'bg-label-info'],
-                'customers' => ['title' => 'Customers Management', 'icon' => 'bx-user', 'badge' => 'bg-label-primary'],
-                'leads' => ['title' => 'Leads Management', 'icon' => 'bx-target-lock', 'badge' => 'bg-label-success'],
-                'sale-closed' => ['title' => 'Sale Closed Management', 'icon' => 'bx-check-double', 'badge' => 'bg-label-success'],
-                'lead-sources' => ['title' => 'Lead Sources', 'icon' => 'bx-git-repo-forked', 'badge' => 'bg-label-purple'],
-                'coordinations' => ['title' => 'Coordination', 'icon' => 'bx-link-external', 'badge' => 'bg-label-info'],
-                'lead-stages' => ['title' => 'Lead Stages', 'icon' => 'bx-bar-chart-alt-2', 'badge' => 'bg-label-pink'],
-                'lead-requirements' => ['title' => 'Lead Requirements', 'icon' => 'bx-list-check', 'badge' => 'bg-label-dark'],
-                'lost-reasons' => ['title' => 'Lost Reasons', 'icon' => 'bx-dislike', 'badge' => 'bg-label-danger'],
-                'followups' => ['title' => 'Follow-ups Management', 'icon' => 'bx-calendar-event', 'badge' => 'bg-label-danger'],
-                'staff' => ['title' => 'Staff Management', 'icon' => 'bx-group', 'badge' => 'bg-label-warning'],
-                'roles' => ['title' => 'Roles & Access Control', 'icon' => 'bx-shield-quarter', 'badge' => 'bg-label-info'],
-                'general-settings' => ['title' => 'General Settings', 'icon' => 'bx-cog', 'badge' => 'bg-label-secondary'],
-                'lead-settings' => ['title' => 'Lead Settings', 'icon' => 'bx-gift', 'badge' => 'bg-label-primary'],
-                'customer-settings' => ['title' => 'Customer Settings', 'icon' => 'bx-user', 'badge' => 'bg-label-info'],
-                'followup-settings' => ['title' => 'Followup Settings', 'icon' => 'bx-calendar-event', 'badge' => 'bg-label-warning'],
-                'credit-request-settings' => ['title' => 'Credit Request Settings', 'icon' => 'bx-credit-card', 'badge' => 'bg-label-primary'],
-                'profile' => ['title' => 'Profile Settings', 'icon' => 'bx-user-circle', 'badge' => 'bg-label-dark'],
-                'dashboard' => ['title' => 'Dashboard Access', 'icon' => 'bx-home-smile', 'badge' => 'bg-label-primary'],
-                'audit-logs' => ['title' => 'Audit Logs', 'icon' => 'bx-history', 'badge' => 'bg-label-danger'],
-                'proposals' => ['title' => 'Proposal Management', 'icon' => 'bx-file-blank', 'badge' => 'bg-label-success'],
-                'pending-works' => ['title' => 'Pending Work Management', 'icon' => 'bx-task', 'badge' => 'bg-label-warning'],
-                'daily-learnings' => ['title' => 'Daily Learning Management', 'icon' => 'bx-book-open', 'badge' => 'bg-label-info'],
-                'extra-works' => ['title' => 'Extra Work Management', 'icon' => 'bx-briefcase', 'badge' => 'bg-label-warning'],
-                'commitments' => ['title' => 'Commitment Management', 'icon' => 'bx-check-shield', 'badge' => 'bg-label-primary'],
-            ];
-
-            // Group permissions by prefix
-            $grouped = $permissions->groupBy(function($item) {
+            $grouped = $permissions->groupBy(function ($item) {
                 $parts = explode('.', $item->name);
                 return count($parts) > 1 ? $parts[0] : 'general';
             });
@@ -169,23 +138,19 @@
         <div class="row g-4" id="permissionsContainer">
             @foreach($grouped as $module => $modulePerms)
                 @php
-                    $meta = $moduleMeta[$module] ?? [
-                        'title' => ucfirst(str_replace('-', ' ', $module)),
-                        'icon' => 'bx-key',
-                        'badge' => 'bg-label-primary'
-                    ];
+                    $moduleTitle = Str::headline($module);
                 @endphp
-                <div class="col-12 col-md-6 col-xl-4 module-col" data-module="{{ strtolower($meta['title'] . ' ' . $module) }}">
+                <div class="col-12 col-md-6 col-xl-4 module-col" data-module="{{ strtolower($moduleTitle . ' ' . $module) }}">
                     <div class="module-card h-100">
                         <div class="module-header d-flex align-items-center justify-content-between">
                             <div class="d-flex align-items-center gap-2">
-                                <span class="badge {{ $meta['badge'] }} p-2 rounded">
-                                    <i class="bx {{ $meta['icon'] }} fs-5"></i>
+                                <span class="badge bg-label-primary p-2 rounded">
+                                    <i class="bx bx-key fs-5"></i>
                                 </span>
-                                <h6 class="mb-0 fw-bold text-dark">{{ $meta['title'] }}</h6>
+                                <h6 class="mb-0 fw-bold text-dark">{{ $moduleTitle }}</h6>
                             </div>
                             <div class="form-check mb-0">
-                                <input class="form-check-input module-toggle" type="checkbox" id="mod_toggle_{{ Str::slug($module) }}" data-module-group="{{ Str::slug($module) }}" title="Select All in {{ $meta['title'] }}">
+                                <input class="form-check-input module-toggle" type="checkbox" id="mod_toggle_{{ Str::slug($module) }}" data-module-group="{{ Str::slug($module) }}" title="Select All in {{ $moduleTitle }}">
                                 <label class="form-check-label small fw-semibold text-muted" for="mod_toggle_{{ Str::slug($module) }}">Select All</label>
                             </div>
                         </div>

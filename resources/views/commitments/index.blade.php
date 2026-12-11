@@ -140,7 +140,9 @@
 
         <!-- Table Container -->
         <div class="card-datatable table-responsive p-3">
-            <table id="commitments-table" class="table table-hover align-middle w-100">
+            <table id="commitments-table" class="table table-hover align-middle w-100"
+                   data-can-edit="{{ auth()->user()->can('commitments.edit') ? '1' : '0' }}"
+                   data-can-delete="{{ auth()->user()->can('commitments.delete') ? '1' : '0' }}">
                 <thead class="table-light">
                     <tr>
                         <th style="width: 50px;">#</th>

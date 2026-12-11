@@ -10,6 +10,8 @@ $(document).ready(function () {
         return;
     }
 
+    const canEdit = $('#commitments-table').data('can-edit') === 1;
+    const canDelete = $('#commitments-table').data('can-delete') === 1;
     let commitmentTable = null;
 
     // CSRF Setup
@@ -144,14 +146,15 @@ $(document).ready(function () {
                 searchable: false,
                 className: 'text-center',
                 render: function (data, type, row) {
+                    if (!canEdit && !canDelete) return '';
                     return `
                         <div class="d-inline-flex gap-1">
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-commitment-btn" data-id="${row.commitment_id}" title="Edit">
+                            ${canEdit ? `<button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-commitment-btn" data-id="${row.commitment_id}" title="Edit">
                                 <i class="bx bx-edit"></i>
-                            </button>
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-commitment-btn" data-id="${row.commitment_id}" title="Delete">
+                            </button>` : ''}
+                            ${canDelete ? `<button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-commitment-btn" data-id="${row.commitment_id}" title="Delete">
                                 <i class="bx bx-trash"></i>
-                            </button>
+                            </button>` : ''}
                         </div>
                     `;
                 }

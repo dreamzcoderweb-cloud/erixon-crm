@@ -196,7 +196,10 @@
 
         <!-- Table -->
         <div class="table-responsive p-3">
-            <table id="proposals-table" class="table table-hover align-middle w-100">
+            <table id="proposals-table" class="table table-hover align-middle w-100"
+                   data-can-view="{{ auth()->user()->can('proposals.view') ? '1' : '0' }}"
+                   data-can-edit="{{ auth()->user()->can('proposals.edit') ? '1' : '0' }}"
+                   data-can-delete="{{ auth()->user()->can('proposals.delete') ? '1' : '0' }}">
                 <thead class="table-light">
                     <tr>
                         <th style="width: 40px;" class="text-center">#</th>

@@ -12,6 +12,9 @@ $(document).ready(function () {
         return;
     }
 
+    const canView = $('#proposals-table').data('can-view') === 1;
+    const canEdit = $('#proposals-table').data('can-edit') === 1;
+    const canDelete = $('#proposals-table').data('can-delete') === 1;
     let itemRowIndex = 0;
     let proposalTable = null;
 
@@ -749,20 +752,21 @@ $(document).ready(function () {
                 searchable: false,
                 className: 'text-center',
                 render: function (data, type, row) {
+                    if (!canView && !canEdit && !canDelete) return '';
                     return `
                         <div class="d-inline-flex gap-1">
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-info view-proposal-btn" data-id="${row.proposal_id}" title="View Details">
+                            ${canView ? `<button type="button" class="btn btn-icon btn-sm btn-outline-info view-proposal-btn" data-id="${row.proposal_id}" title="View Details">
                                 <i class="bx bx-show"></i>
-                            </button>
-                            <a href="${appUrl('/admin/proposals/print/' + row.proposal_id)}" target="_blank" class="btn btn-icon btn-sm btn-outline-secondary" title="Print Proposal">
+                            </button>` : ''}
+                            ${canView ? `<a href="${appUrl('/admin/proposals/print/' + row.proposal_id)}" target="_blank" class="btn btn-icon btn-sm btn-outline-secondary" title="Print Proposal">
                                 <i class="bx bx-printer"></i>
-                            </a>
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-proposal-btn" data-id="${row.proposal_id}" title="Edit Proposal">
+                            </a>` : ''}
+                            ${canEdit ? `<button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-proposal-btn" data-id="${row.proposal_id}" title="Edit Proposal">
                                 <i class="bx bx-edit"></i>
-                            </button>
-                            <button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-proposal-btn" data-id="${row.proposal_id}" data-number="${row.proposal_number}" title="Delete Proposal">
+                            </button>` : ''}
+                            ${canDelete ? `<button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-proposal-btn" data-id="${row.proposal_id}" data-number="${row.proposal_number}" title="Delete Proposal">
                                 <i class="bx bx-trash"></i>
-                            </button>
+                            </button>` : ''}
                         </div>
                     `;
                 }

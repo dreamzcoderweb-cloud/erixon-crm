@@ -12,9 +12,15 @@ class ExtraWorkController extends Controller
 {
     public function index()
     {
-        $staffList = User::where('status', 1)->orderBy('name')->get(['id', 'name', 'email', 'mobile_number']);
+        $user = Auth::user();
+        $canAssignStaff = $user->isAdmin() || $user->isSuperAdmin();
+        $staffQuery = User::where('status', 1);
+        if (! $canAssignStaff) {
+            $staffQuery->whereKey($user->id);
+        }
+        $staffList = $staffQuery->orderBy('name')->get(['id', 'name', 'email', 'mobile_number']);
 
-        return view('extra_works.index', compact('staffList'));
+        return view('extra_works.index', compact('staffList', 'canAssignStaff'));
     }
 
     public function listData(Request $request)
@@ -76,12 +82,21 @@ class ExtraWorkController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'exists:users,id'],
+            'user_id' => ['nullable', 'exists:users,id'],
             'date' => ['required', 'date'],
             'extra_work' => ['required', 'string'],
         ]);
 
-        $item = ExtraWork::create($validated);
+        $user = Auth::user();
+        $userId = ($user->isAdmin() || $user->isSuperAdmin()) && ! empty($validated['user_id'])
+            ? (int) $validated['user_id']
+            : $user->id;
+
+        $item = ExtraWork::create([
+            'user_id' => $userId,
+            'date' => $validated['date'],
+            'extra_work' => $validated['extra_work'],
+        ]);
 
         return response()->json([
             'status' => true,
@@ -108,12 +123,21 @@ class ExtraWorkController extends Controller
         }
 
         $validated = $request->validate([
-            'user_id' => ['required', 'exists:users,id'],
+            'user_id' => ['nullable', 'exists:users,id'],
             'date' => ['required', 'date'],
             'extra_work' => ['required', 'string'],
         ]);
 
-        $item->update($validated);
+        $updates = [
+            'date' => $validated['date'],
+            'extra_work' => $validated['extra_work'],
+        ];
+        $user = Auth::user();
+        if (($user->isAdmin() || $user->isSuperAdmin()) && ! empty($validated['user_id'])) {
+            $updates['user_id'] = (int) $validated['user_id'];
+        }
+
+        $item->update($updates);
 
         return response()->json([
             'status' => true,

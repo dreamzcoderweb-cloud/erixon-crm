@@ -5,6 +5,7 @@ $(document).ready(function () {
     const baseUrl = typeof APP_URL !== 'undefined' ? APP_URL.replace(/\/+$/, '') : '';
     const appUrl = path => baseUrl + (path.startsWith('/') ? path : '/' + path);
     let deleteTargetId = null;
+    const canView = $table.data('can-view') === 1;
     const canEdit = $table.data('can-edit') === 1;
     const canDelete = $table.data('can-delete') === 1;
 
@@ -33,7 +34,8 @@ $(document).ready(function () {
             url: appUrl('/admin/extra-works/data'),
             data: function (data) {
                 data.filter_type = $('#extra_work_filter_period').val() || 'all';
-                data.staff_id = $('#extra_work_filter_staff').val();
+                const staffId = $('#extra_work_filter_staff').val();
+                if (staffId) data.staff_id = staffId;
                 const period = data.filter_type;
                 if (period === 'daily') data.date = $('#extra_work_filter_date').val();
                 if (period === 'monthly') data.month = $('#extra_work_filter_month').val();
@@ -102,8 +104,9 @@ $(document).ready(function () {
                 searchable: false,
                 className: 'text-center',
                 render: function (data, type, row) {
-                    if (!canEdit && !canDelete) return '';
+                    if (!canView && !canEdit && !canDelete) return '';
                     return `<div class="d-inline-flex gap-1">
+                        ${canView ? `<button type="button" class="btn btn-icon btn-sm btn-outline-info view-extra-work-btn" data-id="${row.extra_id}" title="View"><i class="bx bx-show"></i></button>` : ''}
                         ${canEdit ? `<button type="button" class="btn btn-icon btn-sm btn-outline-primary edit-extra-work-btn" data-id="${row.extra_id}" title="Edit"><i class="bx bx-edit"></i></button>` : ''}
                         ${canDelete ? `<button type="button" class="btn btn-icon btn-sm btn-outline-danger delete-extra-work-btn" data-id="${row.extra_id}" title="Delete"><i class="bx bx-trash"></i></button>` : ''}
                     </div>`;
@@ -117,6 +120,25 @@ $(document).ready(function () {
             bottomEnd: 'paging'
         },
         ordering: false
+    });
+
+    $(document).on('click', '.view-extra-work-btn', function () {
+        const row = table.row($(this).closest('tr')).data();
+        if (!row) return;
+
+        const staffName = row.user
+            ? [row.user.name, row.user.mobile_number || row.user.email].filter(Boolean).join(' - ')
+            : 'Unassigned';
+        const workDate = row.date
+            ? new Date(row.date + 'T00:00:00').toLocaleDateString('en-GB', {
+                day: '2-digit', month: 'short', year: 'numeric'
+            })
+            : '-';
+
+        $('#view_extra_work_staff').text(staffName);
+        $('#view_extra_work_date').text(workDate);
+        $('#view_extra_work_text').text(row.extra_work || '-');
+        $('#viewExtraWorkModal').modal('show');
     });
 
     $('.extra-work-period').on('click', function () {
