@@ -13,7 +13,6 @@ use App\Models\LeadSource;
 use App\Models\User;
 use App\Notifications\DemoProcessCreated;
 use App\Notifications\DemoProcessFinished;
-use App\Notifications\DemoProcessPending;
 use App\Notifications\DemoProcessConflictNotification;
 use App\Traits\SendsPushNotifications;
 use Carbon\Carbon;
@@ -712,7 +711,6 @@ class DemoProcessApiController extends Controller
             foreach ($recipients as $recipient) {
                 if ($type === 'created') {
                     $recipient->notify(new DemoProcessCreated($demoProcess));
-                    $recipient->notify(new DemoProcessPending($demoProcess));
                 } elseif ($type === 'finished') {
                     $recipient->notify(new DemoProcessFinished($demoProcess));
                 }

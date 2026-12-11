@@ -11,8 +11,19 @@ return new class extends Migration
      */
     public function up(): void
     {
-        \Illuminate\Support\Facades\DB::statement("UPDATE attendance SET created_at = NOW() WHERE CAST(created_at AS CHAR) = '0000-00-00 00:00:00' OR created_at IS NULL");
-        \Illuminate\Support\Facades\DB::statement("UPDATE attendance SET updated_at = NOW() WHERE CAST(updated_at AS CHAR) = '0000-00-00 00:00:00' OR updated_at IS NULL");
+        \Illuminate\Support\Facades\DB::table('attendance')
+            ->where(function ($query) {
+                $query->where('created_at', '0000-00-00 00:00:00')
+                    ->orWhereNull('created_at');
+            })
+            ->update(['created_at' => now()]);
+
+        \Illuminate\Support\Facades\DB::table('attendance')
+            ->where(function ($query) {
+                $query->where('updated_at', '0000-00-00 00:00:00')
+                    ->orWhereNull('updated_at');
+            })
+            ->update(['updated_at' => now()]);
 
         Schema::table('attendance', function (Blueprint $table) {
             if (!Schema::hasColumn('attendance', 'permission_start')) {

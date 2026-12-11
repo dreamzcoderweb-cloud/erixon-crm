@@ -135,48 +135,48 @@ class FirebaseNotificationService
             return ['success' => false, 'message' => 'Empty FCM token provided'];
         }
 
-        $accessToken = $this->getAccessToken();
-        if (!$accessToken) {
-            return ['success' => false, 'message' => 'Could not obtain Firebase access token'];
-        }
+        try {
+            $accessToken = $this->getAccessToken();
+            if (!$accessToken) {
+                return ['success' => false, 'message' => 'Could not obtain Firebase access token'];
+            }
 
-        $projectId = $this->projectId;
-        $url = "https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send";
+            $projectId = $this->projectId;
+            $url = "https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send";
 
-        // FCM v1 requires all data values to be strings
-        $stringData = [];
-        foreach ($data as $key => $value) {
-            $stringData[(string) $key] = is_null($value) ? '' : (string) $value;
-        }
+            // FCM v1 requires all data values to be strings
+            $stringData = [];
+            foreach ($data as $key => $value) {
+                $stringData[(string) $key] = is_null($value) ? '' : (string) $value;
+            }
 
-        $messagePayload = [
-            'message' => [
-                'token' => $fcmToken,
-                'notification' => [
-                    'title' => $title,
-                    'body' => $body,
-                ],
-                'data' => $stringData,
-                'android' => [
-                    'priority' => 'HIGH',
+            $messagePayload = [
+                'message' => [
+                    'token' => $fcmToken,
                     'notification' => [
-                        'sound' => 'default',
-                        'channel_id' => $stringData['channel_id'] ?? 'followup_reminders',
-                        'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
+                        'title' => $title,
+                        'body' => $body,
                     ],
-                ],
-                'apns' => [
-                    'payload' => [
-                        'aps' => [
+                    'data' => $stringData,
+                    'android' => [
+                        'priority' => 'HIGH',
+                        'notification' => [
                             'sound' => 'default',
-                            'badge' => 1,
+                            'channel_id' => $stringData['channel_id'] ?? 'followup_reminders',
+                            'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
+                        ],
+                    ],
+                    'apns' => [
+                        'payload' => [
+                            'aps' => [
+                                'sound' => 'default',
+                                'badge' => 1,
+                            ],
                         ],
                     ],
                 ],
-            ],
-        ];
+            ];
 
-        try {
             $response = Http::withToken($accessToken)
                 ->withHeaders(['Content-Type' => 'application/json'])
                 ->post($url, $messagePayload);
@@ -209,7 +209,7 @@ class FirebaseNotificationService
             Log::error('Exception sending FCM notification: ' . $e->getMessage());
             return [
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => 'FCM notification delivery failed',
             ];
         }
     }

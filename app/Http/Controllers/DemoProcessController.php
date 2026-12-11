@@ -11,7 +11,6 @@ use App\Models\LeadRequirement;
 use App\Models\Lead;
 use App\Models\User;
 use App\Notifications\DemoProcessCreated;
-use App\Notifications\DemoProcessPending;
 use App\Notifications\DemoProcessFinished;
 use App\Notifications\DemoProcessConflictNotification;
 use App\Traits\SendsPushNotifications;
@@ -552,7 +551,6 @@ class DemoProcessController extends Controller
         foreach ($recipients as $recipient) {
             if ($type === 'created') {
                 $recipient->notify(new DemoProcessCreated($demoProcess));
-                $recipient->notify(new DemoProcessPending($demoProcess));
 
                 $this->sendPushNotification(
                     $recipient,

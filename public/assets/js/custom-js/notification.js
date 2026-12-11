@@ -28,35 +28,41 @@ $(document).ready(function () {
             return;
         }
 
-        let html = '';
         $.each(notifications, function (index, item) {
             let bgClass = item.is_read ? 'bg-white' : 'bg-light';
-            let unreadDot = !item.is_read ? '<span class="badge badge-dot bg-primary me-2"></span>' : '';
             let titleClass = item.is_read ? 'text-dark font-weight-normal' : 'text-primary fw-bold';
 
-            html += `
-                <li class="list-group-item list-group-item-action ${bgClass} p-3 border-bottom notification-item" data-id="${item.id}" data-url="${item.url || ''}" style="cursor: pointer;">
-                    <div class="d-flex align-items-start">
-                        <div class="flex-shrink-0 me-3">
-                            <div class="avatar avatar-sm">
-                                <span class="avatar-initial rounded-circle ${item.is_read ? 'bg-label-secondary text-secondary' : 'bg-label-primary text-primary'}">
-                                    <i class="bx bx-calendar-event fs-5"></i>
-                                </span>
-                            </div>
-                        </div>
-                        <div class="flex-grow-1">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <h6 class="mb-0 fs-6 ${titleClass}">${unreadDot}${item.title}</h6>
-                                <small class="text-muted fs-tiny">${item.created_at || ''}</small>
-                            </div>
-                            <p class="mb-0 text-muted fs-7 small">${item.message}</p>
-                        </div>
-                    </div>
-                </li>
-            `;
-        });
+            let notificationElement = $('<li>')
+                .addClass(`list-group-item list-group-item-action ${bgClass} p-3 border-bottom notification-item`)
+                .data('id', item.id)
+                .data('url', item.url || '')
+                .css('cursor', 'pointer');
+            let content = $('<div>').addClass('d-flex align-items-start');
+            let avatar = $('<div>').addClass('flex-shrink-0 me-3')
+                .append(
+                    $('<div>').addClass('avatar avatar-sm').append(
+                        $('<span>')
+                            .addClass(`avatar-initial rounded-circle ${item.is_read ? 'bg-label-secondary text-secondary' : 'bg-label-primary text-primary'}`)
+                            .append($('<i>').addClass('bx bx-calendar-event fs-5'))
+                    )
+                );
+            let details = $('<div>').addClass('flex-grow-1');
+            let heading = $('<div>').addClass('d-flex justify-content-between align-items-center mb-1');
+            let title = $('<h6>').addClass(`mb-0 fs-6 ${titleClass}`).text(item.title || '');
 
-        container.html(html);
+            if (!item.is_read) {
+                title.prepend($('<span>').addClass('badge badge-dot bg-primary me-2'));
+            }
+
+            heading.append(title, $('<small>').addClass('text-muted fs-tiny').text(item.created_at || ''));
+            details.append(
+                heading,
+                $('<p>').addClass('mb-0 text-muted fs-7 small').text(item.message || '')
+            );
+            content.append(avatar, details);
+            notificationElement.append(content);
+            container.append(notificationElement);
+        });
     }
 
     window.loadAppNotifications = function () {

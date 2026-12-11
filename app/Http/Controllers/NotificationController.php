@@ -87,9 +87,14 @@ class NotificationController extends Controller
                 ->first();
         }
 
-        if ($notification) {
-            $notification->markAsRead();
+        if (!$notification) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Notification not found.',
+            ], 404);
         }
+
+        $notification->markAsRead();
 
         if ($user->isSuperAdmin()) {
             $unreadCount = DatabaseNotification::whereNull('read_at')->count();
