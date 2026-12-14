@@ -223,13 +223,14 @@ class Customer extends Authenticatable
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->isAdmin() || $user->isSuperAdmin()) {
+        if ($user->isAdmin() || $user->isSuperAdmin() || !$user->isSalesTeam()) {
             return $query;
         }
 
         return $query->where(function ($visibilityQuery) use ($user) {
             $visibilityQuery->where('customers.created_by', $user->id)
-                ->orWhere('customers.owner_by', $user->id);
+                ->orWhere('customers.owner_by', $user->id)
+                ->orWhere('customers.assign_by', $user->id);
         });
     }
 

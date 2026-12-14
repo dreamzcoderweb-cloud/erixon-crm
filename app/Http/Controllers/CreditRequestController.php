@@ -385,7 +385,7 @@ class CreditRequestController extends Controller
     public function approveAdmin(Request $request, $id)
     {
         $user = Auth::user();
-        if (!$user->hasRole(['Super Admin', 'Admin', 'super admin', 'super-admin']) && !$user->can('credit-requests.approve_admin')) {
+        if (!$user->hasRole(['Super Admin', 'Admin', 'super admin', 'super-admin']) && !$user->isHr() && !$user->can('credit-requests.approve_admin')) {
             return response()->json(['status' => false, 'message' => 'Unauthorized action. Admin permission required.'], 403);
         }
 

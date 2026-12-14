@@ -110,17 +110,20 @@ class CreditRequest extends Model
         $userId = $user->id;
         $isPm = $user->hasRole(['Product Manager', 'product manager', 'Product-Manager', 'product-manager']);
         $isSupport1 = $user->hasRole(['support1', 'Support1']);
-        $isHr = $user->hasRole(['HR Accounts Manager'])
+        $isHr = $user->isHr()
+            || $user->hasRole(['Accounts HR Manager', 'HR Accounts Manager', 'HR Manager', 'Accounts', 'Accounts Manager'])
             || str_contains(strtolower((string) ($user->designation ?? '')), 'hr')
             || str_contains(strtolower((string) ($user->designation ?? '')), 'account');
 
         return $query->where(function ($q) use ($userId, $isPm, $isSupport1, $isHr) {
             $q->where('requested_by', $userId);
             if ($isHr) {
-                $q->orWhere('status', 'Pending Accountant / HR Approval');
+                $q->orWhereIn('status', ['Pending Accountant / HR Approval', 'Pending Admin Approval'])
+                  ->orWhere('admin_approved_by', $userId);
             }
             if ($isPm) {
-                $q->orWhereIn('status', ['Forwarded to Product Manager', 'Forwarded to Support', 'Forwarded to Support1']);
+                $q->orWhereIn('status', ['Forwarded to Product Manager', 'Forwarded to Support', 'Forwarded to Support1'])
+                  ->orWhere('support_approved_by', $userId);
             }
             if ($isSupport1) {
                 $q->orWhere('status', 'Forwarded to Support1')

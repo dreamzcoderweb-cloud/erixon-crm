@@ -14,14 +14,11 @@ $(document).ready(function () {
             if (type !== 'display') return 'Staff: ' + receiverName;
             return `<div><span class="badge bg-label-info me-1">Staff Call</span><strong>${receiverName}</strong>${receiverEmail ? `<br><small class="text-muted">${receiverEmail}</small>` : ''}</div>`;
         }
-        let leadTitle = row.lead && row.lead.lead_title ? row.lead.lead_title : '';
-        let customerName = (row.lead && row.lead.customer ? row.lead.customer.name : '')
-            || (row.customer ? row.customer.name : '')
+        let customerName = (row.customer ? row.customer.name : '')
+            || (row.lead && row.lead.customer ? row.lead.customer.name : '')
             || row.customer_name
             || '';
-        let title = leadTitle || customerName || 'N/A';
-        if (type !== 'display') return `${title} ${customerName}`.trim();
-        if (leadTitle) return `<div><strong>${leadTitle}</strong><br><small class="text-muted">${customerName}</small></div>`;
+        if (type !== 'display') return customerName || 'N/A';
         return `<div><strong>${customerName || 'N/A'}</strong></div>`;
     }
 

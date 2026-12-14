@@ -110,7 +110,7 @@ class CreditRequestApiController extends Controller
         $permissions = [
             'can_view'            => $this->hasPermission($currentUser, 'credit-requests.view'),
             'can_create'          => $this->hasPermission($currentUser, 'credit-requests.create'),
-            'can_approve_admin'   => $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->can('credit-requests.approve_admin'),
+            'can_approve_admin'   => $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->isHr() || $currentUser->can('credit-requests.approve_admin'),
             'can_approve_support' => $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->hasRole(['Product Manager', 'product manager', 'Product-Manager', 'product-manager', 'support', 'Support']) || $currentUser->can('credit-requests.approve_support'),
             'can_delete'          => $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->can('credit-requests.delete'),
         ];
@@ -783,7 +783,7 @@ class CreditRequestApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $isAdmin = $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->can('credit-requests.approve_admin');
+        $isAdmin = $currentUser->isAdmin() || $currentUser->isSuperAdmin() || $currentUser->isHr() || $currentUser->can('credit-requests.approve_admin');
         if (!$isAdmin) {
             return response()->json([
                 'status'  => false,
@@ -1048,6 +1048,7 @@ class CreditRequestApiController extends Controller
 
         $isAuthorized = $currentUser->isAdmin()
             || $currentUser->isSuperAdmin()
+            || $currentUser->isHr()
             || $currentUser->can('credit-requests.approve_admin')
             || $currentUser->can('credit-requests.approve_support');
 

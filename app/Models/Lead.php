@@ -153,7 +153,7 @@ class Lead extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->isAdmin()) {
+        if ($user->isAdmin() || !$user->isSalesTeam()) {
             return $query;
         }
 

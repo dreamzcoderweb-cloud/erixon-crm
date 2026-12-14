@@ -76,16 +76,6 @@ class Coordination extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->isAdmin() || $user->isSuperAdmin()) {
-            return $query;
-        }
-
-        $userId = $user->id;
-
-        return $query->where(function ($q) use ($userId) {
-            $q->where('staff_id', $userId)
-              ->orWhere('created_by', $userId)
-              ->orWhereHas('joiningStaff', fn ($jq) => $jq->where('users.id', $userId));
-        });
+        return $query;
     }
 }

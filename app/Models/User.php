@@ -158,11 +158,31 @@ class User extends Authenticatable
     public function isHr(): bool
     {
         $des = strtolower(trim((string)$this->designation));
-        if (str_contains($des, 'hr')) {
+        if (str_contains($des, 'hr') || str_contains($des, 'account')) {
             return true;
         }
 
-        return $this->hasAnyRole(['HR', 'hr', 'Hr', 'HR Manager', 'hr manager', 'HR / Admin']);
+        if ($this->hasAnyRole([
+            'HR',
+            'hr',
+            'Hr',
+            'HR Manager',
+            'hr manager',
+            'HR / Admin',
+            'Accounts HR Manager',
+            'HR Accounts Manager',
+            'Accounts',
+            'accounts',
+            'Accounts Manager',
+            'accounts manager',
+        ])) {
+            return true;
+        }
+
+        return $this->getRoleNames()->contains(function ($roleName) {
+            $normalized = strtolower(trim((string) $roleName));
+            return str_contains($normalized, 'hr') || str_contains($normalized, 'account');
+        });
     }
 
     /**
@@ -362,7 +382,7 @@ class User extends Authenticatable
     public function isSalesTeam(): bool
     {
         return $this->getRoleNames()->contains(function ($roleName) {
-            return strtolower(trim($roleName)) === 'sales team';
+            return strtolower(trim(str_replace(['_', '-'], ' ', $roleName))) === 'sales team';
         });
     }
 
