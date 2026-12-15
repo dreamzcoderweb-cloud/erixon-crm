@@ -23,7 +23,7 @@
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Select Staff</label>
                             <select name="user_id" id="filter_user_id" class="form-select">
-                                @if(auth()->user()->isSuperAdmin())
+                                @if(auth()->user()->isSuperAdmin() || auth()->user()->isHr() || auth()->user()->isMd())
                                     <option value="">-- All Staff Members --</option>
                                     @foreach ($staffs as $staff)
                                         <option value="{{ $staff->id }}">{{ $staff->name }} ({{ $staff->email }})</option>

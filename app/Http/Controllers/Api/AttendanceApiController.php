@@ -454,7 +454,7 @@ class AttendanceApiController extends Controller
         // Support admin/super admin querying another staff's attendance
         $targetUser = $user;
         $reqUserId = $this->positiveIntFilter($request, 'user_id') ?? $this->positiveIntFilter($request, 'staff_id');
-        if ($reqUserId && $user->isAdmin()) {
+        if ($reqUserId && ($user->isAdmin() || $user->isHr() || $user->isMd())) {
             $foundStaff = User::find($reqUserId);
             if (!$foundStaff) {
                 return response()->json(['status' => false, 'message' => 'Requested staff member not found.'], 404);

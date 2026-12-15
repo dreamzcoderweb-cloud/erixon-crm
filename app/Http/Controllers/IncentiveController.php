@@ -16,7 +16,7 @@ class IncentiveController extends Controller
         }
 
         $user = Auth::user();
-        if ($user->isSuperAdmin()) {
+        if ($user->isSuperAdmin() || $user->isHr() || $user->isMd()) {
             $data['staffs'] = User::staffOnly()->orderBy('name')->get();
         } else {
             $data['staffs'] = User::where('id', $user->id)->get();
@@ -29,10 +29,11 @@ class IncentiveController extends Controller
     {
         $user = Auth::user();
         $isSuperAdmin = $user->isSuperAdmin();
+        $canViewAll   = $isSuperAdmin || $user->isHr() || $user->isMd();
 
         $query = Incentive::with(['staff:id,name,email', 'creator:id,name']);
 
-        if (!$isSuperAdmin) {
+        if (!$canViewAll) {
             $query->where('staff_id', $user->id);
         } else {
             if ($request->filled('staff_id')) {

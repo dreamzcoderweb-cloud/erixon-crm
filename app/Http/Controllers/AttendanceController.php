@@ -17,7 +17,7 @@ class AttendanceController extends Controller
         }
 
         $user = auth()->user();
-        $data['staffs'] = $user->isSuperAdmin()
+        $data['staffs'] = ($user->isSuperAdmin() || $user->isHr() || $user->isMd())
             ? User::orderBy('name')->get()
             : User::where('id', $user->id)->get();
 
@@ -32,7 +32,7 @@ class AttendanceController extends Controller
     {
         $request = $request ?? request();
         $user = auth()->user();
-        $isSuperAdmin = $user->isSuperAdmin();
+        $isSuperAdmin = $user->isSuperAdmin() || $user->isHr() || $user->isMd();
 
         $query = Attendance::with('user:id,name,email,check_in_time,check_out_time,allow_check_in_time');
 
@@ -179,8 +179,8 @@ class AttendanceController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
-        if (!$user->isSuperAdmin()) {
-            return response()->json(['status' => false, 'message' => 'Unauthorized action. Super Admin privileges required to add attendance for staff.'], 403);
+        if (!$user->isSuperAdmin() && !$user->isHr() && !$user->isMd() && !$user->can('attendance.create')) {
+            return response()->json(['status' => false, 'message' => 'Unauthorized action. Super Admin or HR privileges required to add attendance for staff.'], 403);
         }
 
         $validated = $request->validate([
@@ -532,7 +532,7 @@ class AttendanceController extends Controller
         }
 
         $user = auth()->user();
-        $data['staffs'] = $user->isSuperAdmin()
+        $data['staffs'] = ($user->isSuperAdmin() || $user->isHr() || $user->isMd())
             ? User::orderBy('name')->get()
             : User::where('id', $user->id)->get();
 
@@ -546,7 +546,7 @@ class AttendanceController extends Controller
     public function reportData(Request $request)
     {
         $user         = auth()->user();
-        $isSuperAdmin = $user->isSuperAdmin();
+        $isSuperAdmin = $user->isSuperAdmin() || $user->isHr() || $user->isMd();
         $salaryCalculator = app(SalaryCalculationService::class);
 
         $filterType = $request->input('filter_type');

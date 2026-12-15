@@ -171,7 +171,7 @@
                         <div class="card-header border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                             <h5 class="card-title m-0"><i class="bx bx-history me-1"></i> Leave Applications</h5>
                             <div class="d-flex gap-2">
-                                @if(auth()->user()->isSuperAdmin())
+                                @if(auth()->user()->isSuperAdmin() || auth()->user()->isMd() || auth()->user()->isHr() || !empty(auth()->user()->accessibleTeamIds()))
                                     <select id="filter_leave_user_id" class="form-select form-select-sm" style="width: 200px;">
                                         <option value="">-- All Staff Members --</option>
                                         @foreach ($staffs as $staff)

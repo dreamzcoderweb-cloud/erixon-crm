@@ -269,8 +269,8 @@ class LeaveController extends Controller
         }
         $workingDaysInMonth = max(1, $totalDays - $sundays);
 
-        // Only Super Admin or authorized users see all staff
-        if ($isSuperAdmin) {
+        // Super Admin, MD, and HR see all staff; other staff see only their own salary row
+        if ($isSuperAdmin || $user->isMd() || $user->isHr()) {
             $staffs = User::staffOnly()->orderBy('name')->get();
         } else {
             $staffs = User::where('id', $user->id)->get();
@@ -432,10 +432,11 @@ class LeaveController extends Controller
     {
         $user = Auth::user();
         $isSuperAdmin = $user->isSuperAdmin();
+        $canApprove   = $isSuperAdmin || $user->isMd() || $user->isHr() || $user->can('permissions.approve');
 
         $query = \App\Models\PermissionRequest::with(['user:id,name,email', 'approver:id,name']);
 
-        if (!$isSuperAdmin) {
+        if (!$canApprove) {
             $query->where('user_id', $user->id);
         }
 
@@ -443,7 +444,7 @@ class LeaveController extends Controller
 
         return response()->json([
             'status'      => true,
-            'can_approve' => $isSuperAdmin,
+            'can_approve' => $canApprove,
             'data'        => $permissions
         ]);
     }

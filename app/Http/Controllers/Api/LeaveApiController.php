@@ -421,13 +421,15 @@ class LeaveApiController extends Controller
             return response()->json(['status' => false, 'message' => 'Leave request not found.'], 404);
         }
 
-        $canManageStaffLeaves = $currentUser->isSuperAdmin() || $currentUser->isAdmin();
+        $accessibleTeamIds    = $currentUser->accessibleTeamIds();
+        $canManageStaffLeaves = $currentUser->isSuperAdmin() || $currentUser->isAdmin() || $currentUser->isMd() || $currentUser->isHr();
+        $isTeamMemberLeave    = !empty($accessibleTeamIds) && $leave->user && in_array($leave->user->team_id, $accessibleTeamIds);
 
-        if (!$canManageStaffLeaves && $leave->user_id !== $currentUser->id) {
+        if (!$canManageStaffLeaves && !$isTeamMemberLeave && $leave->user_id !== $currentUser->id) {
             return response()->json(['status' => false, 'message' => 'Unauthorized. You can only view your own leave requests.'], 403);
         }
 
-        $canApprove = $currentUser->isAdmin() || $currentUser->isSuperAdmin();
+        $canApprove = $canManageStaffLeaves || !empty($accessibleTeamIds);
         $canDelete  = $currentUser->isAdmin() || $currentUser->isSuperAdmin();
 
         return response()->json([

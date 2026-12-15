@@ -19,7 +19,7 @@
             <div class="card-header border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h5 class="card-title m-0"><i class="bx bx-list-ul me-1"></i> Incentive List</h5>
                 <div class="d-flex gap-2">
-                    @if(auth()->user()->isSuperAdmin())
+                    @if(auth()->user()->isSuperAdmin() || auth()->user()->isHr() || auth()->user()->isMd())
                         <select id="filter_incentive_staff_id" class="form-select form-select-sm" style="width: 200px;">
                             <option value="">-- All Staff Members --</option>
                             @foreach ($staffs as $staff)
