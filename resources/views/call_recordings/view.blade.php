@@ -187,8 +187,8 @@
                             </div>
                             <div class="col-md-12">
                                 <label class="form-label">Audio File <span class="text-danger">*</span></label>
-                                <input type="file" name="recording_file" class="form-control" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac" required>
-                                <small class="text-muted">Allowed audio formats: MP3, WAV, M4A, OGG, AAC (Max 20MB)</small>
+                                <input type="file" name="recording_file" class="form-control" accept="audio/*,.mp3,.wav,.m4a,.m4r,.ogg,.oga,.opus,.aac,.webm,.flac,.wma,.amr,.3gp,.3gpp,.mp4,.caf,.aiff" required>
+                                <small class="text-muted">Allowed audio formats: MP3, WAV, M4A, AAC, OGG, OPUS, WEBM, FLAC, AMR, 3GP, WMA (Max 20MB)</small>
                                 <div class="invalid-feedback"></div>
                             </div>
                         </div>
@@ -244,7 +244,7 @@
                             </div>
                             <div class="col-md-12">
                                 <label class="form-label">Replace Audio File (Optional)</label>
-                                <input type="file" name="recording_file" class="form-control" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac">
+                                <input type="file" name="recording_file" class="form-control" accept="audio/*,.mp3,.wav,.m4a,.m4r,.ogg,.oga,.opus,.aac,.webm,.flac,.wma,.amr,.3gp,.3gpp,.mp4,.caf,.aiff">
                                 <small class="text-muted">Leave blank to keep existing file</small>
                                 <div class="invalid-feedback"></div>
                             </div>

@@ -531,6 +531,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         ->name('call-recordings.index');
     Route::get('call-recordings/data', [CallRecordingController::class, 'listData'])
         ->middleware('permission:call-recordings.view');
+    Route::get('call-recordings/stream/{id}', [CallRecordingController::class, 'stream'])
+        ->middleware('permission:call-recordings.view')
+        ->name('call-recordings.stream');
     Route::post('call-recordings/store', [CallRecordingController::class, 'store'])
         ->middleware('permission:call-recordings.create');
     Route::get('call-recordings/edit/{id}', [CallRecordingController::class, 'edit'])

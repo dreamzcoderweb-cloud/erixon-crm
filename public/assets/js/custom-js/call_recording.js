@@ -50,16 +50,50 @@ $(document).ready(function () {
             },
             {
                 data: 'recording_file',
-                render: function (data, type) {
+                render: function (data, type, row) {
                     if (!data) return '<span class="text-muted">No Audio</span>';
                     if (type !== 'display') return data;
-                    let fileUrl = APP_URL + '/' + data;
+                    let streamUrl = row.call_id
+                        ? (APP_URL + '/admin/call-recordings/stream/' + row.call_id)
+                        : (row.recording_url || (APP_URL + '/' + data));
+                    let ext = String(data).split('.').pop().toLowerCase().split('?')[0];
+                    let mimeMap = {
+                        mp3: 'audio/mpeg',
+                        mpga: 'audio/mpeg',
+                        mpeg: 'audio/mpeg',
+                        wav: 'audio/wav',
+                        m4a: 'audio/mp4',
+                        m4r: 'audio/mp4',
+                        mp4: 'audio/mp4',
+                        aac: 'audio/aac',
+                        ogg: 'audio/ogg',
+                        oga: 'audio/ogg',
+                        opus: 'audio/ogg',
+                        webm: 'audio/webm',
+                        flac: 'audio/flac',
+                        '3gp': 'audio/3gpp',
+                        '3gpp': 'audio/3gpp',
+                        amr: 'audio/amr',
+                        wma: 'audio/x-ms-wma',
+                        caf: 'audio/x-caf',
+                        aiff: 'audio/aiff',
+                        aif: 'audio/aiff'
+                    };
+                    let mimeAttr = mimeMap[ext] ? ` type="${mimeMap[ext]}"` : '';
                     return `
-                        <div style="min-width: 220px;">
-                            <audio controls style="height: 35px; width: 100%; max-width: 260px;">
-                                <source src="${fileUrl}">
+                        <div class="recording-player-wrap" style="min-width: 220px;">
+                            <audio controls preload="metadata" style="height: 35px; width: 100%; max-width: 260px;"
+                                onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');">
+                                <source src="${streamUrl}"${mimeAttr}>
+                                <source src="${streamUrl}">
                                 Your browser does not support the audio element.
                             </audio>
+                            <div class="d-none small text-muted">
+                                <span class="badge bg-label-warning me-1">${ext.toUpperCase()}</span>
+                                <a href="${streamUrl}" download class="text-primary text-decoration-underline">
+                                    <i class="bx bx-download me-1"></i>Download to play
+                                </a>
+                            </div>
                         </div>
                     `;
                 }

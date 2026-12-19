@@ -109,7 +109,7 @@ class CallRecordingController extends Controller
         $validated = $request->validate([
             'lead_id'        => ['required', 'exists:leads,lead_id'],
             'duration'       => ['nullable', 'string', 'max:100'],
-            'recording_file' => ['required', 'file', 'max:20480', 'mimes:mp3,wav,m4a,ogg,aac,webm'],
+            'recording_file' => ['required', 'file', 'max:20480', $this->audioExtensionRule()],
         ]);
 
         if ($request->hasFile('recording_file')) {
@@ -173,7 +173,7 @@ class CallRecordingController extends Controller
         $validated = $request->validate([
             'lead_id'        => ['required', 'exists:leads,lead_id'],
             'duration'       => ['nullable', 'string', 'max:100'],
-            'recording_file' => ['nullable', 'file', 'max:20480', 'mimes:mp3,wav,m4a,ogg,aac,webm'],
+            'recording_file' => ['nullable', 'file', 'max:20480', $this->audioExtensionRule()],
         ]);
 
         $recording->lead_id  = $validated['lead_id'];
@@ -225,5 +225,89 @@ class CallRecordingController extends Controller
             'status'  => true,
             'message' => 'Call recording and audio file deleted successfully.'
         ]);
+    }
+
+    /**
+     * Stream call recording audio with proper Content-Type and HTTP Byte-Range support
+     * so all browser-playable formats (.mp3, .wav, .m4a, .aac, .ogg, .opus, .webm, .flac, .3gp, etc.) play reliably.
+     */
+    public function stream(Request $request, $id)
+    {
+        $recording = CallRecording::forUser(Auth::user())->find($id);
+        if (!$recording || empty($recording->recording_file)) {
+            abort(404, 'Call recording not found.');
+        }
+
+        $relativePath = ltrim(str_replace('\\', '/', $recording->recording_file), '/');
+        $candidates = [
+            public_path($relativePath),
+            public_path('uploads/call_recordings/' . basename($relativePath)),
+            base_path($relativePath),
+            base_path('public/' . $relativePath),
+        ];
+        $filePath = null;
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate)) {
+                $filePath = $candidate;
+                break;
+            }
+        }
+        if (!$filePath) {
+            abort(404, 'Audio file not found.');
+        }
+
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'mp3'  => 'audio/mpeg',
+            'mpga' => 'audio/mpeg',
+            'mpeg' => 'audio/mpeg',
+            'wav'  => 'audio/wav',
+            'm4a'  => 'audio/mp4',
+            'm4r'  => 'audio/mp4',
+            'mp4'  => 'audio/mp4',
+            'aac'  => 'audio/aac',
+            'ogg'  => 'audio/ogg',
+            'oga'  => 'audio/ogg',
+            'opus' => 'audio/opus',
+            'webm' => 'audio/webm',
+            'flac' => 'audio/flac',
+            '3gp'  => 'audio/3gpp',
+            '3gpp' => 'audio/3gpp',
+            'amr'  => 'audio/amr',
+            'wma'  => 'audio/x-ms-wma',
+            'caf'  => 'audio/x-caf',
+            'aiff' => 'audio/aiff',
+            'aif'  => 'audio/aiff',
+        ];
+        $contentType = $mimeMap[$ext] ?? (mime_content_type($filePath) ?: 'application/octet-stream');
+
+        return response()->file($filePath, [
+            'Content-Type'  => $contentType,
+            'Accept-Ranges' => 'bytes',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    /**
+     * Validate audio file by extension so mobile recordings (.aac, .m4a, .amr, .3gp, .opus, etc.)
+     * are not rejected by finfo MIME-type mismatches.
+     */
+    private function audioExtensionRule(): \Closure
+    {
+        $allowed = [
+            'mp3', 'wav', 'm4a', 'm4r', 'ogg', 'oga', 'opus', 'aac',
+            'webm', 'flac', 'wma', 'amr', '3gp', '3gpp', 'mp4', 'mpeg', 'mpga', 'caf', 'aiff', 'aif',
+        ];
+
+        return function (string $attribute, mixed $value, \Closure $fail) use ($allowed) {
+            if (!method_exists($value, 'getClientOriginalExtension')) {
+                $fail('Invalid audio file.');
+                return;
+            }
+            $ext = strtolower((string) $value->getClientOriginalExtension());
+            if (!in_array($ext, $allowed, true)) {
+                $fail('Unsupported audio format. Allowed: ' . strtoupper(implode(', ', $allowed)) . '.');
+            }
+        };
     }
 }
