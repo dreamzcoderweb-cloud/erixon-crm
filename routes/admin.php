@@ -549,6 +549,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         ->name('call-logs.index');
     Route::get('call-logs/data', [CallLogController::class, 'listData'])
         ->middleware('permission:call-logs.view');
+    Route::get('call-logs/stream/{id}', [CallLogController::class, 'stream'])
+        ->middleware('permission:customers.view|leads.view|call-logs.view|call-log-reports.view')
+        ->name('call-logs.stream');
     Route::post('call-logs/store', [CallLogController::class, 'store'])
         ->middleware('permission:call-logs.create');
     Route::get('call-logs/edit/{id}', [CallLogController::class, 'edit'])

@@ -486,9 +486,11 @@ class CustomerController extends Controller
                 'lead_title'       => $cl->lead?->lead_title,
                 'notes'            => $cl->notes,
                 'remarks'          => $cl->notes,
-                'call_date'        => $time ? Carbon::parse($time)->format('d-m-Y h:i A') : '-',
-                'time_ago'         => $time ? Carbon::parse($time)->diffForHumans() : '-',
-                'recording_url'    => $cl->recording_url,
+                'call_date'            => $time ? Carbon::parse($time)->format('d-m-Y h:i A') : '-',
+                'time_ago'             => $time ? Carbon::parse($time)->diffForHumans() : '-',
+                'recording_file'       => $cl->recording_file ?? $cl->recording?->recording_file,
+                'recording_url'        => $cl->recording_url,
+                'recording_stream_url' => !empty($cl->recording_url) ? url('admin/call-logs/stream/' . $cl->call_id) : null,
             ];
         });
 

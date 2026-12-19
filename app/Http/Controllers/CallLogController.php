@@ -338,4 +338,18 @@ class CallLogController extends Controller
             'recorded_calls'  => $logs->whereNotNull('recording_id')->count(),
         ];
     }
+
+    /**
+     * Stream a call log's recording audio with proper Content-Type and Byte-Range support.
+     */
+    public function stream($id)
+    {
+        $callLog = CallLog::with('recording')->find($id);
+        $file = $callLog ? ($callLog->recording_file ?? $callLog->recording?->recording_file) : null;
+        if (empty($file)) {
+            abort(404, 'Call recording not found.');
+        }
+
+        return CallRecordingController::streamAudioFile($file);
+    }
 }

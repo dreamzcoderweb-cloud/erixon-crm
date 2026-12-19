@@ -1022,13 +1022,46 @@ $(document).ready(function () {
                     }
 
                     let recPlayer = '<span class="text-muted">-</span>';
-                    if (call.recording_url) {
+                    let audioSrc = call.recording_stream_url || call.recording_url;
+                    if (audioSrc) {
+                        let fileRef = call.recording_file || call.recording_url || '';
+                        let ext = String(fileRef).split('.').pop().toLowerCase().split('?')[0];
+                        let mimeMap = {
+                            mp3: 'audio/mpeg',
+                            mpga: 'audio/mpeg',
+                            mpeg: 'audio/mpeg',
+                            wav: 'audio/wav',
+                            m4a: 'audio/mp4',
+                            m4r: 'audio/mp4',
+                            mp4: 'audio/mp4',
+                            aac: 'audio/aac',
+                            ogg: 'audio/ogg',
+                            oga: 'audio/ogg',
+                            opus: 'audio/ogg',
+                            webm: 'audio/webm',
+                            flac: 'audio/flac',
+                            '3gp': 'audio/3gpp',
+                            '3gpp': 'audio/3gpp',
+                            amr: 'audio/amr',
+                            wma: 'audio/x-ms-wma',
+                            caf: 'audio/x-caf',
+                            aiff: 'audio/aiff',
+                            aif: 'audio/aiff'
+                        };
+                        let mimeAttr = mimeMap[ext] ? ` type="${mimeMap[ext]}"` : '';
                         recPlayer = `
-                            <audio controls style="height: 30px; width: 170px;">
-                                <source src="${call.recording_url}" type="audio/mpeg">
-                                <source src="${call.recording_url}" type="audio/wav">
-                                <source src="${call.recording_url}" type="audio/mp3">
-                            </audio>
+                            <div style="min-width: 190px;">
+                                <audio controls preload="metadata" style="height: 32px; width: 190px;"
+                                    onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');">
+                                    <source src="${audioSrc}"${mimeAttr}>
+                                    <source src="${audioSrc}">
+                                </audio>
+                                <div class="d-none small">
+                                    <a href="${audioSrc}" download class="text-primary text-decoration-underline">
+                                        <i class="bx bx-download me-1"></i>Download (${ext.toUpperCase()})
+                                    </a>
+                                </div>
+                            </div>
                         `;
                     }
 

@@ -238,7 +238,15 @@ class CallRecordingController extends Controller
             abort(404, 'Call recording not found.');
         }
 
-        $relativePath = ltrim(str_replace('\\', '/', $recording->recording_file), '/');
+        return self::streamAudioFile($recording->recording_file);
+    }
+
+    /**
+     * Serve any audio file with proper Content-Type and Byte-Range support.
+     */
+    public static function streamAudioFile(string $recordingFile)
+    {
+        $relativePath = ltrim(str_replace('\\', '/', $recordingFile), '/');
         $candidates = [
             public_path($relativePath),
             public_path('uploads/call_recordings/' . basename($relativePath)),
